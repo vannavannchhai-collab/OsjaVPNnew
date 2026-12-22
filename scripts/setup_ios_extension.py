@@ -1,0 +1,552 @@
+#!/usr/bin/env python3
+"""Add the OsjaVPN PacketTunnel NetworkExtension target to Runner.xcodeproj.
+
+Pure standard-library script (no Ruby/gem installation needed).
+Idempotent: safe to run repeatedly, e.g. from GitHub Actions before every build.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+import uuid
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PBXPROJ_PATH = os.path.join(ROOT, "ios", "Runner.xcodeproj", "project.pbxproj")
+
+
+def stable_id(seed: str) -> str:
+    # Xcode expects 24 uppercase hex characters.
+    return uuid.UUID(bytes=(seed.encode("utf-8") + b"\x00" * 16)[:16]).hex.upper()[:24]
+
+
+class Ids:
+    def __init__(self) -> None:
+        self._map: dict[str, str] = {}
+
+    def get(self, key: str) -> str:
+        if key not in self._map:
+            # Use sha1-derived hex, deterministic across runs.
+            import hashlib
+
+            digest = hashlib.sha1(f"osjavpn:{key}".encode()).hexdigest().upper()[:24]
+            self._map[key] = digest
+        return self._map[key]
+
+
+IDS = Ids()
+
+
+def insert_before_section_end(text: str, section: str, block: str) -> str:
+    marker = f"/* End {section} section */"
+    if marker not in text:
+        raise RuntimeError(f"Missing marker {marker}")
+    return text.replace(marker, block.rstrip() + "\n" + marker, 1)
+
+
+def replace_block_for_id(text: str, obj_id: str, transform) -> str:
+    pattern = re.compile(
+        rf"(\t\t{re.escape(obj_id)}[^\n]*= \{{)(.*?)(\n\t\t\}};)", re.DOTALL
+    )
+    match = pattern.search(text)
+    if not match:
+        raise RuntimeError(f"Object {obj_id} not found")
+    body = match.group(2)
+    new_body = transform(body)
+    return text[: match.start()] + match.group(1) + new_body + match.group(3) + text[match.end() :]
+
+
+def add_to_list_field(body: str, field: str, line: str) -> str:
+    pattern = re.compile(rf"({re.escape(field)} = \(\n)(.*?)(\t\t\t\);)", re.DOTALL)
+    m = pattern.search(body)
+    if not m:
+        # create field before productName or closing
+        return body + f"\n\t\t\t{field} = (\n\t\t\t\t{line}\n\t\t\t);"
+    if line.split(" ")[0] in m.group(2):
+        return body
+    return body[: m.start(2)] + m.group(2) + "\t\t\t\t" + line + "\n" + body[m.end(2) :]
+
+
+def set_build_setting(body: str, key: str, value_repr: str) -> str:
+    pattern = re.compile(rf"(\t\t\t\t{re.escape(key)}(?:\[[^\]]+\])? = )([^;]*)(;)")
+    if pattern.search(body):
+        return pattern.sub(lambda m: f"{m.group(1)}{value_repr}{m.group(3)}", body, count=1)
+    # insert inside buildSettings dictionary
+    marker = "buildSettings = {\n"
+    if marker not in body:
+        raise RuntimeError("buildSettings block missing")
+    return body.replace(marker, marker + f"\t\t\t\t{key} = {value_repr};\n", 1)
+
+
+def update_entitlements(bundle_id: str) -> None:
+    for rel in [
+        "ios/Runner/Runner.entitlements",
+        "ios/PacketTunnel/PacketTunnel.entitlements",
+    ]:
+        path = os.path.join(ROOT, rel)
+        content = open(path, "r", encoding="utf-8").read()
+        content = re.sub(r"group\.[A-Za-z0-9_.-]+", f"group.{bundle_id}", content)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+
+
+def fix_bundle_ids(text: str, bundle_id: str) -> str:
+    """Apply Runner and RunnerTests bundle IDs + entitlements to the right config lists."""
+    for target_name, target_bid, add_ent in [
+        ("Runner", bundle_id, True),
+        ("RunnerTests", f"{bundle_id}.RunnerTests", False),
+    ]:
+        tm = re.search(rf"(\w{{24}})[^\n]*= \{{\s*\n\s*isa = PBXNativeTarget;(?:(?!\n\t\t\}};).)*?name = {target_name};", text, re.DOTALL)
+        if not tm:
+            continue
+        tid = tm.group(1)
+        tblock = re.search(rf"\t\t{tid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
+        clid = re.search(r"buildConfigurationList = (\w{24})", tblock).group(1)
+        clbody = re.search(rf"\t\t{clid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
+        cids = re.findall(r"(\w{24}) /\*", clbody)
+        for cid in cids:
+            def apply(b, bid=target_bid, ent=add_ent):
+                b = set_build_setting(b, "PRODUCT_BUNDLE_IDENTIFIER", bid)
+                if ent:
+                    b = set_build_setting(b, "CODE_SIGN_ENTITLEMENTS", "Runner/Runner.entitlements")
+                else:
+                    b = re.sub(r"\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = [^;]+;", "", b)
+                return b
+            text = replace_block_for_id(text, cid, apply)
+    return text
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bundle-id", default=os.environ.get("IOS_BUNDLE_ID", "com.osjavpn.app"))
+    args = parser.parse_args()
+    bundle_id = args.bundle_id.strip()
+    ext_bundle_id = f"{bundle_id}.PacketTunnel"
+
+    update_entitlements(bundle_id)
+
+    text = open(PBXPROJ_PATH, "r", encoding="utf-8").read()
+    if not text.endswith("\n"):
+        text += "\n"
+
+    # Locate Runner target + config list
+    runner_target_id_m = re.search(
+        r"(\w{24}) /\* Runner \*/ = \{\s*\n\s*isa = PBXNativeTarget;", text
+    )
+    if not runner_target_id_m:
+        raise RuntimeError("Runner native target not found")
+    runner_target_id = runner_target_id_m.group(1)
+
+    runner_block_m = re.search(
+        rf"\t\t{re.escape(runner_target_id)} /\* Runner \*/ = \{{(.*?)\n\t\t\}};",
+        text,
+        re.DOTALL,
+    )
+    assert runner_block_m
+    runner_block = runner_block_m.group(1)
+    conf_list_id = re.search(r"buildConfigurationList = (\w{24})", runner_block).group(1)
+    main_group_id = re.search(r"mainGroup = (\w{24})", text).group(1)
+    products_group_id = re.search(r"productRefGroup = (\w{24})", text).group(1)
+
+    text = fix_bundle_ids(text, bundle_id)
+
+    if "name = PacketTunnel;" in text[text.find("/* Begin PBXNativeTarget section */") : text.find("/* End PBXNativeTarget section */")]:
+        # Extension target already added; update bundle IDs in its configurations.
+        ext_target_m = re.search(r"(\w{24})[^\n]*= \{\s*\n\s*isa = PBXNativeTarget;(?:(?!name = Runner;).)*?name = PacketTunnel;", text, re.DOTALL)
+        if ext_target_m:
+            ext_tid = ext_target_m.group(1)
+            ext_block = re.search(rf"\t\t{ext_tid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
+            ext_cl = re.search(r"buildConfigurationList = (\w{24})", ext_block).group(1)
+            ext_cl_body = re.search(rf"\t\t{ext_cl}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
+            cids = re.findall(r"\t\t\t\t(\w{24}) /\*", ext_cl_body)
+            for cid in cids:
+                text = replace_block_for_id(
+                    text,
+                    cid,
+                    lambda b: set_build_setting(b, "PRODUCT_BUNDLE_IDENTIFIER", ext_bundle_id),
+                )
+        text = fix_bundle_ids(text, bundle_id)
+        open(PBXPROJ_PATH, "w", encoding="utf-8").write(text)
+        print(f"Updated existing PacketTunnel target for {ext_bundle_id}")
+        return
+
+    # ---------------- Create all objects ----------------
+    pt_dir = os.path.join(ROOT, "ios", "PacketTunnel")
+    root_sources = sorted(["PacketTunnelProvider.swift", "WgQuickParser.swift"])
+    kit_sources = sorted(
+        f"WireGuardKit/{n}" for n in os.listdir(os.path.join(pt_dir, "WireGuardKit")) if n.endswith(".swift")
+    )
+    c_sources = sorted(
+        f"WireGuardKitC/{n}" for n in os.listdir(os.path.join(pt_dir, "WireGuardKitC")) if n.endswith(".c")
+    )
+    all_sources = root_sources + kit_sources + c_sources
+
+    build_files = []
+    file_refs = []
+    source_entries = []
+    for src in all_sources:
+        bf = IDS.get(f"bf:{src}")
+        fr = IDS.get(f"fr:{src}")
+        fname = os.path.basename(src)
+        ftype = "sourcecode.swift" if src.endswith(".swift") else "sourcecode.c.c"
+        build_files.append(f"\t\t{bf} /* {fname} in Sources */ = {{isa = PBXBuildFile; fileRef = {fr} /* {fname} */; }};")
+        file_refs.append(
+            f"\t\t{fr} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = {fname}; sourceTree = \"<group>\"; }};"
+        )
+        source_entries.append(f"{bf} /* {fname} in Sources */")
+
+    # Groups (paths relative to PacketTunnel group for children, PacketTunnel group itself path = PacketTunnel)
+    root_fr_ids = []
+    for f in root_sources:
+        fname = os.path.basename(f)
+        root_fr_ids.append(f"{IDS.get(f'fr:{f}')} /* {fname} */")
+
+    # Info.plist, entitlements, bridging header refs
+    extra_refs = {}
+    for fname, ftype in [
+        ("Info.plist", "text.plist.xml"),
+        ("PacketTunnel.entitlements", "text.plist.entitlements"),
+        ("PacketTunnel-Bridging-Header.h", "sourcecode.c.h"),
+    ]:
+        fr = IDS.get(f"fr:{fname}")
+        extra_refs[fname] = fr
+        file_refs.append(
+            f"\t\t{fr} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = {fname}; sourceTree = \"<group>\"; }};"
+        )
+        root_fr_ids.append(f"{fr} /* {fname} */")
+
+    kit_group_id = IDS.get("grp:WireGuardKit")
+    kitc_group_id = IDS.get("grp:WireGuardKitC")
+    packet_group_id = IDS.get("grp:PacketTunnel")
+
+    kit_children = []
+    for src in kit_sources:
+        bf = IDS.get(f"bf:{src}")
+        fname = os.path.basename(src)
+        kit_children.append(f"{IDS.get(f'fr:{src}')} /* {fname} */")
+
+    kitc_children = []
+    for src in c_sources:
+        fname = os.path.basename(src)
+        kitc_children.append(f"{IDS.get(f'fr:{src}')} /* {fname} */")
+    for h in ["key.h", "x25519.h", "WireGuardKitC.h"]:
+        fr = IDS.get(f"fr:{h}")
+        file_refs.append(
+            f"\t\t{fr} /* {h} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = {h}; sourceTree = \"<group>\"; }};"
+        )
+        kitc_children.append(f"{fr} /* {h} */")
+
+    groups_block = f"""
+\t\t{kit_group_id} /* WireGuardKit */ = {{
+\t\t\tisa = PBXGroup;
+\t\t\tchildren = (
+{chr(10).join('\t\t\t\t' + c + ',' for c in kit_children)}
+\t\t\t);
+\t\t\tpath = WireGuardKit;
+\t\t\tsourceTree = "<group>";
+\t\t}};
+\t\t{kitc_group_id} /* WireGuardKitC */ = {{
+\t\t\tisa = PBXGroup;
+\t\t\tchildren = (
+{chr(10).join('\t\t\t\t' + c + ',' for c in kitc_children)}
+\t\t\t);
+\t\t\tpath = WireGuardKitC;
+\t\t\tsourceTree = "<group>";
+\t\t}};
+\t\t{packet_group_id} /* PacketTunnel */ = {{
+\t\t\tisa = PBXGroup;
+\t\t\tchildren = (
+{chr(10).join('\t\t\t\t' + c + ',' for c in root_fr_ids)}
+\t\t\t\t{kit_group_id} /* WireGuardKit */,
+\t\t\t\t{kitc_group_id} /* WireGuardKitC */,
+\t\t\t);
+\t\t\tpath = PacketTunnel;
+\t\t\tsourceTree = "<group>";
+\t\t}};
+"""
+
+    # Framework reference
+    ne_fr = IDS.get("fr:NetworkExtension.framework")
+    ne_bf = IDS.get("bf:NetworkExtension.framework")
+    file_refs.append(
+        f'\t\t{ne_fr} /* NetworkExtension.framework */ = {{isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = NetworkExtension.framework; path = System/Library/Frameworks/NetworkExtension.framework; sourceTree = SDKROOT; }};'
+    )
+    build_files.append(
+        f"\t\t{ne_bf} /* NetworkExtension.framework in Frameworks */ = {{isa = PBXBuildFile; fileRef = {ne_fr} /* NetworkExtension.framework */; }};"
+    )
+
+    # Product reference for extension
+    product_ref = IDS.get("product:PacketTunnel.appex")
+    file_refs.append(
+        f'\t\t{product_ref} /* PacketTunnel.appex */ = {{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; }};'
+    )
+
+    # Embed App Extensions build file & phase
+    embed_bf = IDS.get("bf:embed:PacketTunnel.appex")
+    build_files.append(
+        f"\t\t{embed_bf} /* PacketTunnel.appex in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {product_ref} /* PacketTunnel.appex */; settings = {{ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersFromCopy, ); }}; }};"
+    )
+    embed_phase_id = IDS.get("phase:embed")
+    embed_phase_block = f"""
+\t\t{embed_phase_id} /* Embed App Extensions */ = {{
+\t\t\tisa = PBXCopyFilesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tdstPath = "";
+\t\t\tdstSubfolderSpec = 13;
+\t\t\tfiles = (
+\t\t\t\t{embed_bf} /* PacketTunnel.appex in Embed App Extensions */,
+\t\t\t);
+\t\t\tname = "Embed App Extensions";
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+"""
+
+    # Sources / Frameworks / Resources / ShellScript phases
+    sources_phase_id = IDS.get("phase:sources")
+    frameworks_phase_id = IDS.get("phase:frameworks")
+    resources_phase_id = IDS.get("phase:resources")
+    script_phase_id = IDS.get("phase:gobridge")
+
+    sources_phase_block = f"""
+\t\t{sources_phase_id} /* Sources */ = {{
+\t\t\tisa = PBXSourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+{chr(10).join('\t\t\t\t' + s + ',' for s in source_entries)}
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+"""
+    frameworks_phase_block = f"""
+\t\t{frameworks_phase_id} /* Frameworks */ = {{
+\t\t\tisa = PBXFrameworksBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t\t{ne_bf} /* NetworkExtension.framework in Frameworks */,
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+"""
+    resources_phase_block = f"""
+\t\t{resources_phase_id} /* Resources */ = {{
+\t\t\tisa = PBXResourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+"""
+    make_script = (
+        'export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"\n'
+        "export GOFLAGS=-buildvcs=false\n"
+        'make -C "$SRCROOT/PacketTunnel/WireGuardKitGo" '
+        'CONFIGURATION_BUILD_DIR="$BUILT_PRODUCTS_DIR/wggo" '
+        'CONFIGURATION_TEMP_DIR="$DERIVED_FILE_DIR/wggo-tmp" version-header build\n'
+    )
+    escaped_script = make_script.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    script_phase_block = f"""
+\t\t{script_phase_id} /* Build WireGuard Go Bridge */ = {{
+\t\t\tisa = PBXShellScriptBuildPhase;
+\t\t\talwaysOutOfDate = 1;
+\t\t\tbasedOnDependencyAnalysis = 0;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t);
+\t\t\tinputPaths = (
+\t\t\t);
+\t\t\tname = "Build WireGuard Go Bridge";
+\t\t\toutputPaths = (
+\t\t\t\t"$(BUILT_PRODUCTS_DIR)/wggo/libwg-go.a",
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t\tshellPath = /bin/sh;
+\t\t\tshellScript = "{escaped_script}";
+\t\t}};
+"""
+
+    # Build configurations for extension (Debug, Release, Profile)
+    base_config_ref = "9740EEB11CF90186004384FC"  # Debug.xcconfig in template
+    debug_xcconfig_m = re.search(r"(\w{24}) /\* Debug\.xcconfig \*/ = \{isa = PBXFileReference", text)
+    release_xcconfig_m = re.search(r"(\w{24}) /\* Release\.xcconfig \*/ = \{isa = PBXFileReference", text)
+    debug_xcconfig = debug_xcconfig_m.group(1) if debug_xcconfig_m else None
+    release_xcconfig = release_xcconfig_m.group(1) if release_xcconfig_m else None
+
+    configs_block_parts = []
+    config_ids = {}
+    for name in ["Debug", "Release", "Profile"]:
+        cid = IDS.get(f"cfg:ext:{name}")
+        config_ids[name] = cid
+        xc_ref = debug_xcconfig if name == "Debug" else release_xcconfig
+        base_line = (
+            f'\t\t\tbaseConfigurationReference = {xc_ref} /* {"Debug" if name == "Debug" else "Release"}.xcconfig */;\n'
+            if xc_ref
+            else ""
+        )
+        opt_level = "-Onone" if name == "Debug" else "-O"
+        debug_info = "dwarf" if name == "Debug" else "dwarf-with-dsym"
+        configs_block_parts.append(
+            f"""\t\t{cid} /* {name} */ = {{
+\t\t\tisa = XCBuildConfiguration;
+{base_line}\t\t\tbuildSettings = {{
+\t\t\t\tALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+\t\t\t\tCLANG_ENABLE_MODULES = YES;
+\t\t\t\tCODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+\t\t\t\tCURRENT_PROJECT_VERSION = 1;
+\t\t\t\tDEBUG_INFORMATION_FORMAT = {debug_info};
+\t\t\t\tENABLE_USER_SCRIPT_SANDBOXING = NO;
+\t\t\t\tHEADER_SEARCH_PATHS = (
+\t\t\t\t\t"$(inherited)",
+\t\t\t\t\t"$(SRCROOT)/PacketTunnel/WireGuardKitC",
+\t\t\t\t\t"$(SRCROOT)/PacketTunnel/WireGuardKitGo",
+\t\t\t\t);
+\t\t\t\tINFOPLIST_FILE = PacketTunnel/Info.plist;
+\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 15.0;
+\t\t\t\tLD_RUNPATH_SEARCH_PATHS = (
+\t\t\t\t\t"$(inherited)",
+\t\t\t\t\t"@executable_path/Frameworks",
+\t\t\t\t\t"@executable_path/../../Frameworks",
+\t\t\t\t);
+\t\t\t\tLIBRARY_SEARCH_PATHS = (
+\t\t\t\t\t"$(inherited)",
+\t\t\t\t\t"$(BUILT_PRODUCTS_DIR)/wggo",
+\t\t\t\t);
+\t\t\t\tMARKETING_VERSION = 1.0.0;
+\t\t\t\tOTHER_LDFLAGS = (
+\t\t\t\t\t"$(inherited)",
+\t\t\t\t\t"-lwg-go",
+\t\t\t\t);
+\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = {ext_bundle_id};
+\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
+\t\t\t\tSDKROOT = iphoneos;
+\t\t\t\tSKIP_INSTALL = YES;
+\t\t\t\tSUPPORTED_PLATFORMS = iphoneos;
+\t\t\t\tSWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "{opt_level}";
+\t\t\t\tSWIFT_PRECOMPILE_BRIDGING_HEADER = NO;
+\t\t\t\tSWIFT_VERSION = 5.0;
+\t\t\t\tTARGETED_DEVICE_FAMILY = "1,2";
+\t\t\t}};
+\t\t\tname = {name};
+\t\t}};"""
+        )
+
+    ext_cl_id = IDS.get("cl:ext")
+    ext_cl_block = f"""
+\t\t{ext_cl_id} /* Build configuration list for PBXNativeTarget "PacketTunnel" */ = {{
+\t\t\tisa = XCConfigurationList;
+\t\t\tbuildConfigurations = (
+\t\t\t\t{config_ids['Debug']} /* Debug */,
+\t\t\t\t{config_ids['Release']} /* Release */,
+\t\t\t\t{config_ids['Profile']} /* Profile */,
+\t\t\t);
+\t\t\tdefaultConfigurationIsVisible = 0;
+\t\t\tdefaultConfigurationName = Release;
+\t\t}};
+"""
+    ext_target_id = IDS.get("target:PacketTunnel")
+    ext_target_block = f"""
+\t\t{ext_target_id} /* PacketTunnel */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {ext_cl_id} /* Build configuration list for PBXNativeTarget "PacketTunnel" */;
+\t\t\tbuildPhases = (
+\t\t\t\t{script_phase_id} /* Build WireGuard Go Bridge */,
+\t\t\t\t{sources_phase_id} /* Sources */,
+\t\t\t\t{frameworks_phase_id} /* Frameworks */,
+\t\t\t\t{resources_phase_id} /* Resources */,
+\t\t\t);
+\t\t\tbuildRules = (
+\t\t\t);
+\t\t\tdependencies = (
+\t\t\t);
+\t\t\tname = PacketTunnel;
+\t\t\tproductName = PacketTunnel;
+\t\t\tproductReference = {product_ref} /* PacketTunnel.appex */;
+\t\t\tproductType = "com.apple.product-type.app-extension";
+\t\t}};
+"""
+
+    proxy_id = IDS.get("proxy:PacketTunnel")
+    proxy_block = f"""
+\t\t{proxy_id} /* PBXContainerItemProxy */ = {{
+\t\t\tisa = PBXContainerItemProxy;
+\t\t\tcontainerPortal = 97C146E61CF9000F007C117D /* Project object */;
+\t\t\tproxyType = 1;
+\t\t\tremoteGlobalIDString = {ext_target_id};
+\t\t\tremoteInfo = PacketTunnel;
+\t\t}};
+"""
+    # containerPortal should be project.rootObject dynamically:
+    root_obj_id = re.search(r"rootObject = (\w{24})", text).group(1)
+    proxy_block = proxy_block.replace("97C146E61CF9000F007C117D", root_obj_id)
+
+    dep_id = IDS.get("dep:PacketTunnel")
+    dep_block = f"""
+\t\t{dep_id} /* PBXTargetDependency */ = {{
+\t\t\tisa = PBXTargetDependency;
+\t\t\ttarget = {ext_target_id} /* PacketTunnel */;
+\t\t\ttargetProxy = {proxy_id} /* PBXContainerItemProxy */;
+\t\t}};
+"""
+
+    # Insert sections
+    text = insert_before_section_end(text, "PBXBuildFile", "\n".join(build_files) + "\n")
+    text = insert_before_section_end(text, "PBXFileReference", "\n".join(file_refs) + "\n")
+    text = insert_before_section_end(text, "PBXGroup", groups_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "PBXCopyFilesBuildPhase", embed_phase_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "PBXSourcesBuildPhase", sources_phase_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "PBXFrameworksBuildPhase", frameworks_phase_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "PBXResourcesBuildPhase", resources_phase_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "PBXShellScriptBuildPhase", script_phase_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "XCBuildConfiguration", "\n".join(configs_block_parts) + "\n")
+    text = insert_before_section_end(text, "XCConfigurationList", ext_cl_block.strip("\n") + "\n")
+    text = insert_before_section_end(text, "PBXNativeTarget", ext_target_block.strip("\n") + "\n")
+
+    if "/* Begin PBXTargetDependency section */" in text:
+        text = insert_before_section_end(text, "PBXTargetDependency", dep_block.strip("\n") + "\n")
+    else:
+        text = text.replace("/* End PBXNativeTarget section */", "/* End PBXNativeTarget section */\n\n/* Begin PBXTargetDependency section */\n" + dep_block.strip("\n") + "\n/* End PBXTargetDependency section */", 1)
+
+    if "/* Begin PBXContainerItemProxy section */" in text:
+        text = insert_before_section_end(text, "PBXContainerItemProxy", proxy_block.strip("\n") + "\n")
+    else:
+        text = text.replace("/* End PBXBuildFile section */", "/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n" + proxy_block.strip("\n") + "\n/* End PBXContainerItemProxy section */", 1)
+
+    # Wire groups
+    text = replace_block_for_id(
+        text, main_group_id, lambda b: add_to_list_field(b, "children", f"{packet_group_id} /* PacketTunnel */,")
+    )
+    text = replace_block_for_id(
+        text, products_group_id, lambda b: add_to_list_field(b, "children", f"{product_ref} /* PacketTunnel.appex */,")
+    )
+
+    # Wire project targets and TargetAttributes
+    text = replace_block_for_id(
+        text, root_obj_id, lambda b: add_to_list_field(b, "targets", f"{ext_target_id} /* PacketTunnel */,")
+    )
+
+    # Wire Runner target dependencies + Embed App Extensions phase
+    text = replace_block_for_id(
+        text,
+        runner_target_id,
+        lambda b: add_to_list_field(
+            add_to_list_field(b, "dependencies", f"{dep_id} /* PBXTargetDependency */,"),
+            "buildPhases",
+            f"{embed_phase_id} /* Embed App Extensions */,",
+        ),
+    )
+
+    # Sanity check: balanced braces and no duplicate object IDs
+    if text.count("{") != text.count("}"):
+        raise RuntimeError("Unbalanced braces after patching pbxproj")
+    ids_list = re.findall(r"\n\t\t(\w{24})[^\n]*= \{", text)
+    if len(ids_list) != len(set(ids_list)):
+        raise RuntimeError("Duplicate PBX object IDs found")
+
+    open(PBXPROJ_PATH, "w", encoding="utf-8").write(text)
+    print(f"Added PacketTunnel target ({ext_bundle_id}) to Runner.xcodeproj successfully.")
+
+
+if __name__ == "__main__":
+    main()
