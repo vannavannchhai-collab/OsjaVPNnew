@@ -1,5 +1,15 @@
 import 'dart:math' as math;
 
+import 'vless_link.dart';
+
+/// Tunnel protocol of a server profile.
+class VpnProtocol {
+  VpnProtocol._();
+
+  static const wireguard = 'wireguard';
+  static const vless = 'vless';
+}
+
 class VpnServer {
   final String id;
   final String country;
@@ -14,6 +24,10 @@ class VpnServer {
   final bool custom;
   final String config;
 
+  /// Either [VpnProtocol.wireguard] (a wg-quick config in [config])
+  /// or [VpnProtocol.vless] (a raw `vless://` share link in [config]).
+  final String protocol;
+
   const VpnServer({
     required this.id,
     required this.country,
@@ -25,52 +39,33 @@ class VpnServer {
     required this.load,
     required this.baseLatency,
     required this.config,
+    this.protocol = VpnProtocol.wireguard,
     this.placeholder = false,
     this.custom = false,
   });
 
-  bool get isVless => isValidVless(config);
+  bool get isVless => protocol == VpnProtocol.vless;
 
-  String localizedCountry(bool km) =>
-      km && countryKm.isNotEmpty ? countryKm : country;
+  String localizedCountry(bool km) => km && countryKm.isNotEmpty ? countryKm : country;
 
   String get endpoint => endpointParts.$1;
-  String get host => endpointParts.$1;
-  int get port => endpointParts.$2;
-
-  (String, int) get endpointParts => parseEndpoint(config);
-
-  static bool isValidVless(String text) {
-    final trimmed = text.trim();
-    if (!trimmed.startsWith('vless://')) return false;
-    final uri = Uri.tryParse(trimmed);
-    if (uri == null) return false;
-    return uri.userInfo.trim().isNotEmpty && uri.host.trim().isNotEmpty;
+  String get host {
+    final parts = endpointParts;
+    return parts.$1;
   }
 
-  static String extractVlessRemark(String text) {
-    final trimmed = text.trim();
-    final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.fragment.isEmpty) return '';
-    try {
-      return Uri.decodeComponent(uri.fragment).trim();
-    } catch (_) {
-      return uri.fragment.trim();
+  int get port => endpointParts.$2;
+
+  (String, int) get endpointParts {
+    if (isVless) {
+      final link = VlessLink.tryParse(config);
+      if (link != null) return (link.host, link.port);
+      return ('', 0);
     }
+    return parseEndpoint(config);
   }
 
   static (String, int) parseEndpoint(String config) {
-    final trimmed = config.trim();
-
-    if (trimmed.startsWith('vless://')) {
-      final uri = Uri.tryParse(trimmed);
-      if (uri != null && uri.host.isNotEmpty) {
-        final port = uri.port == 0 ? 443 : uri.port;
-        return (uri.host, port);
-      }
-      return ('', 443);
-    }
-
     for (final raw in config.split('\n')) {
       final line = raw.trim();
       if (!line.toLowerCase().startsWith('endpoint')) continue;
@@ -101,21 +96,27 @@ class VpnServer {
     final lower = text.toLowerCase();
     final hasInterface = lower.contains('[interface]');
     final hasPeer = lower.contains('[peer]');
-    final hasPrivate =
-        RegExp(r'privatekey\s*=', caseSensitive: false).hasMatch(text);
-    final hasPublic =
-        RegExp(r'publickey\s*=', caseSensitive: false).hasMatch(text);
-    final hasAddress =
-        RegExp(r'address\s*=', caseSensitive: false).hasMatch(text);
-    final hasEndpoint =
-        RegExp(r'endpoint\s*=', caseSensitive: false).hasMatch(text);
-    return hasInterface &&
-        hasPeer &&
-        hasPrivate &&
-        hasPublic &&
-        hasAddress &&
-        hasEndpoint;
+    final hasPrivate = RegExp(r'privatekey\s*=', caseSensitive: false).hasMatch(text);
+    final hasPublic = RegExp(r'publickey\s*=', caseSensitive: false).hasMatch(text);
+    final hasAddress = RegExp(r'address\s*=', caseSensitive: false).hasMatch(text);
+    final hasEndpoint = RegExp(r'endpoint\s*=', caseSensitive: false).hasMatch(text);
+    return hasInterface && hasPeer && hasPrivate && hasPublic && hasAddress && hasEndpoint;
   }
+
+  /// True when [text] is a single valid `vless://` share link.
+  static bool isValidVless(String text) => VlessLink.tryParse(text) != null;
+
+  /// True when [text] starts with a vless scheme (cheap check, no parsing).
+  static bool isVlessText(String text) => VlessLink.looksLikeVless(text);
+
+  /// Detects the protocol of a config body: a vless link or a wg-quick config.
+  static String detectProtocol(String config) =>
+      isVlessText(config) ? VpnProtocol.vless : VpnProtocol.wireguard;
+
+  /// True for any config the app can connect with: WireGuard wg-quick text
+  /// or a raw `vless://` share link.
+  static bool isValidVpnConfig(String text) =>
+      isVlessText(text) ? isValidVless(text) : isValidWgQuick(text);
 
   static String extractPrivateKey(String text) {
     for (final raw in text.split('\n')) {
@@ -141,6 +142,7 @@ class VpnServer {
     bool? placeholder,
     bool? custom,
     String? config,
+    String? protocol,
   }) {
     return VpnServer(
       id: id ?? this.id,
@@ -155,6 +157,7 @@ class VpnServer {
       placeholder: placeholder ?? this.placeholder,
       custom: custom ?? this.custom,
       config: config ?? this.config,
+      protocol: protocol ?? this.protocol,
     );
   }
 
@@ -175,6 +178,7 @@ class VpnServer {
       placeholder: (json['placeholder'] as bool?) ?? false,
       custom: (json['custom'] as bool?) ?? false,
       config: cfg,
+      protocol: (json['protocol'] as String?) ?? detectProtocol(cfg),
     );
   }
 
@@ -191,39 +195,8 @@ class VpnServer {
         'placeholder': placeholder,
         'custom': custom,
         'config': config,
+        'protocol': protocol,
       };
-
-  static VpnServer fromVlessUri(
-    String vlessUri, {
-    String? label,
-    String? overrideId,
-    bool placeholder = false,
-    bool custom = true,
-  }) {
-    final clean = vlessUri.trim();
-    final (host, port) = parseEndpoint(clean);
-    final remark = extractVlessRemark(clean);
-    final id = overrideId ??
-        'vless-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(999)}';
-    final name = (label != null && label.trim().isNotEmpty)
-        ? label.trim()
-        : (remark.isNotEmpty ? remark : 'VLESS $host');
-
-    return VpnServer(
-      id: id,
-      country: name,
-      countryKm: '',
-      countryCode: 'VL',
-      flag: '⚡',
-      city: host.isEmpty ? 'VLESS' : '$host:$port',
-      region: 'custom',
-      load: 0,
-      baseLatency: 50,
-      placeholder: placeholder,
-      custom: custom,
-      config: clean,
-    );
-  }
 
   static VpnServer fromWgConfig(
     String config, {
@@ -233,25 +206,50 @@ class VpnServer {
     bool custom = true,
   }) {
     final clean = config.trim();
-    final (host, port) = parseEndpoint(clean);
-    final id = overrideId ??
-        'custom-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(999)}';
-    final name = (label != null && label.trim().isNotEmpty)
-        ? label.trim()
-        : 'Custom $host';
+    final host = parseEndpoint(clean).$1;
+    final id = overrideId ?? 'custom-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(999)}';
+    final name = (label != null && label.trim().isNotEmpty) ? label.trim() : 'Custom $host';
     return VpnServer(
       id: id,
       country: name,
       countryKm: '',
       countryCode: 'MY',
       flag: '🛡️',
-      city: host.isEmpty ? 'WireGuard' : '$host:$port',
-      region: 'custom',
+      city: host.isEmpty ? 'WireGuard' : '$host:${parseEndpoint(clean).$2}',
+      region: custom ? 'custom' : 'custom',
       load: 0,
       baseLatency: 50,
       placeholder: placeholder,
       custom: custom,
       config: clean,
+    );
+  }
+
+  /// Builds a custom server profile out of a parsed `vless://` share link.
+  /// [config] keeps the raw link; the Xray engine re-parses it at connect time.
+  static VpnServer fromVlessLink(
+    VlessLink link, {
+    String? label,
+    String? overrideId,
+  }) {
+    final id = overrideId ?? 'vless-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(999)}';
+    final name = (label != null && label.trim().isNotEmpty)
+        ? label.trim()
+        : link.displayName;
+    return VpnServer(
+      id: id,
+      country: name,
+      countryKm: '',
+      countryCode: link.regionCode,
+      flag: link.flag,
+      city: '${link.host}:${link.port}',
+      region: 'custom',
+      load: 0,
+      baseLatency: 50,
+      placeholder: false,
+      custom: true,
+      config: link.raw,
+      protocol: VpnProtocol.vless,
     );
   }
 }
