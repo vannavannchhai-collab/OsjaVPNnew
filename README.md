@@ -1,6 +1,6 @@
-# OsjaVPN — កម្មវិធី VPN លឿន + បង្ខំចូលគ្រុប Telegram + GitHub Actions Build APK & IPA
+# OsjaVPN — កម្មវិធី VPN លឿន (VLESS + WireGuard) + បង្ខំចូលគ្រុប Telegram + GitHub Actions Build APK & IPA
 
-OsjaVPN ជាគម្រោងកម្មវិធី **Flutter** សម្រាប់ **Android និង iOS** ដែលមាន UI ស្អាតទំនើប បើកប្ដូរទៅតាមភាសាខ្មែរ/English បាន បន្ថែមសំឡេងពេលចូលប្រើ និងមានប្រព័ន្ធផ្ទៀងផ្ទាត់ Telegram ពិតប្រាកដ។ វាដាក់បន្ទះដើម្បីដាក់លើ **GitHub** ឱ្យ **GitHub Actions** build APK និង IPA ដោយស្វ័យប្រវត្តិ។
+OsjaVPN ជាគម្រោងកម្មវិធី **Flutter** សម្រាប់ **Android និង iOS** ដែលមាន UI ស្អាតទំនើប បើកប្ដូរទៅតាមភាសាខ្មែរ/English បាន បន្ថែមសំឡេងពេលចូលប្រើ និងមានប្រព័ន្ធផ្ទៀងផ្ទាត់ Telegram ពិតប្រាកដ។ កម្មវិធីគាំទ្រទាំង **តំណ VLESS (`vless://...`)** តាមរយៈ Xray core ដែលបង្កប់ក្នុងកម្មវិធី (Android) និង **WireGuard** ទាំង Android និង iOS។ វាដាក់បន្ទះដើម្បីដាក់លើ **GitHub** ឱ្យ **GitHub Actions** build APK និង IPA ដោយស្វ័យប្រវត្តិ។
 
 ---
 
@@ -14,16 +14,18 @@ OsjaVPN ជាគម្រោងកម្មវិធី **Flutter** សម្�
   - បើអ្នកប្រើ **ចាកចេញពីគ្រុប ឬត្រូវដកចេញ (Kick)** កម្មវិធីនឹងបិទសិទ្ធិប្រើប្រាស់វិញនៅពេលផ្ទៀងផ្ទាត់ (មាន `chat_member` webhook ធ្វើបច្ចុប្បន្នភាពភ្លាមៗ)។
   - **Bot Token មិនដាក់នៅក្នុង APK/IPA ទេ** (ដាក់ក្នុង Cloudflare Worker Secrets ដែលមិនអាចឆ្លងទៅដល់អ្នកប្រើបាន)។
 - **សំឡេងចូល និងសំឡេងបើក/បិទ VPN** — មានសំឡេងចូល (ពេលផ្ទៀងផ្ទាត់ចូលបាន) សំឡេង Connect និង Disconnect ប្រើជាមួយ `lowLatency` mode ដើម្បីបន្ថែមល្បឿន។ បិទ/បើក និងសាកសំឡេងបានក្នុងផ្ទាំង `ការកំណត់`។
-- **Tunnel VPN ពិតប្រាកដ (WireGuard)** —
-  - Android៖ ប្រើបណ្ណាល័យផ្លូវការរបស់ WireGuard `com.wireguard.android:tunnel` (`wireguard-go` + Android `VpnService`) ដែលដំណើរការផ្នែក native ហើយល្បឿនខ្ពស់ និងដំណើរការបន្តនៅពេលបិទផ្ទាំងកម្មវិធី។
-  - iOS៖ ប្រើ **Packet Tunnel Network Extension** (`PacketTunnel.appex`) ជាមួយកូដផ្លូវការរបស់ **WireGuardKit** (`wireguard-apple`) ដែលដាក់ទាំងកូដ C/Go bridge ជាមួយគម្រោង ដូច្នេះ GitHub Actions មិនចាំបាច់ទាញ framework ខាងក្រៅស្មុគស្មាញទេ។
+- **Tunnel VPN ពិតប្រាកដ (VLESS + WireGuard)** —
+  - **VLESS (Android)**៖ ផ្ទុំតំណ `vless://...` ភ្លាមៗ កម្មវិធីបង្កប់ **Xray core** (តាមបណ្ណាល័យ `flutter_v2ray`) ក្នុងកម្មវិធីផ្ទាល់ ដូច្នេះភ្ជាប់បានពិតប្រាកដដោយមិនចាំបាច់កម្មវិធីខាងក្រៅ។ គាំទ្រ TLS, Reality, WebSocket, gRPC, XHTTP និង XTLS-Vision។
+  - **WireGuard**៖ Android ប្រើបណ្ណាល័យផ្លូវការរបស់ WireGuard `com.wireguard.android:tunnel` (`wireguard-go` + Android `VpnService`) ដែលដំណើរការផ្នែក native ហើយល្បឿនខ្ពស់ និងដំណើរការបន្តនៅពេលបិទផ្ទាំងកម្មវិធី។
+  - iOS៖ ប្រើ **Packet Tunnel Network Extension** (`PacketTunnel.appex`) ជាមួយកូដផ្លូវការរបស់ **WireGuardKit** (`wireguard-apple`) ដែលដាក់ទាំងកូដ C/Go bridge ជាមួយគម្រោង ដូច្នេះ GitHub Actions មិនចាំបាច់ទាញ framework ខាងក្រៅស្មុគស្មាញទេ។ (លើ iOS សូមប្រើ WireGuard `.conf` — VLESS ដំណើរការតែលើ Android។)
 - **មុខងារផ្សេងៗច្រើន (Tools)** —
   - Smart Connect៖ ជ្រើសរើសម៉ាស៊ីនបម្រើដែលមាន Ping ទាបបំផុតដោយស្វ័យប្រវត្តិ។
   - វាស់ល្បឿនអ៊ីនធឺណិតពិត (Speed Test)៖ ទាញទិន្នន័យពិតពី `speed.cloudflare.com` ដើម្បីបង្ហាញ Mbps មធ្យម និង Peak។
   - វាស់ Ping ទាំងអស់៖ Android ប្រើ ICMP ping native ហើយ iOS ប្រើ Network RTT។
   - ពិនិត្យ Public IP៖ បង្ហាញថា IP របស់អ្នកផ្លាស់ប្ដូរហើយឬអ្នកពេលភ្ជាប់ VPN។
+  - **ផ្ទុំតំណ VLESS (Paste VLESS Link)**៖ ដាក់តំណ `vless://...` មួយ ឬច្រើន (ម្ដងមួយជួរ) ក្នុងប្រអប់ផ្ទុំ កម្មវិធីចាត់ចែង និងទុកជាបញ្ជីម៉ាស៊ីនបម្រើដោយស្វ័យប្រវត្តិ។
   - Import / Edit / Delete WireGuard `.conf`៖ ទាញឯកសារ `.conf` ពីទូរស័ព្ទ ឬផ្ទុំអក្សរ (Paste) ហើយអាចកែ Config របស់ម៉ាស៊ីនបម្រើណាមួយដោយប៊ូតុងខ្ពាង (✏️)។
-  - Remote Server List៖ ដាក់តំណភ្ជាប់ទៅកាន់ឯកសារ JSON នៅលើ GitHub Raw ដើម្បីផ្លាស់ប្ដូរបញ្ជីម៉ាស៊ីនបម្រើដោយមិនបាច់ Build កម្មវិធីឡើងវិញ។
+  - Remote Server List៖ ដាក់តំណភ្ជាប់ទៅកាន់ឯកសារ JSON នៅលើ GitHub Raw ដើម្បីផ្លាស់ប្ដូរបញ្ជីម៉ាស៊ីនបម្រើដោយមិនបាច់ Build កម្មវិធីឡើងវិញ (គាំទ្រទាំងធាតុ VLESS និង WireGuard)។
   - បញ្ជីកំណត់ហេតុភ្ជាប់ (Connection Logs) និងភាសាខ្មែរ/English ប្ដូរភ្លាមៗ។
 
 ---
@@ -181,15 +183,33 @@ python3 scripts/setup_telegram_bot.py \
 
 ---
 
-## ៥. ការភ្ជាប់ម៉ាស៊ីនបម្រើ VPN ពិត (សំខាន់ណាស់!)
+## ៥. ការដាក់ម៉ាស៊ីនបម្រើ VPN ពិត (សំខាន់ណាស់!)
 
-កម្មវិធីមាន **WireGuard tunnel ពិតប្រាកដ** ប៉ុន្តែគម្រោងមិនអាចបន្ថែមបញ្ជីម៉ាស៊ីនបម្រើ VPN ឥតគិតថ្លៃពិតដែលអ្នកអាចប្រើជាប់រហូតបានទេ។ ដូច្នេះ៖
+**កំណត់ចំណាំ៖ ម៉ាស៊ីនបម្រើគំរូទាំង 12 (Sample) ត្រូវបានដកចេញពីកម្មវិធីហើយ។** ឥឡូវនេះកម្មវិធីចាប់ផ្ដើមដោយបញ្ជីទទេ ហើយអ្នកប្រើដាក់ម៉ាស៊ីនបម្រើពិតរបស់ខ្លួនដោយខ្លួនឯងតាមរយៈ **តំណ VLESS** ឬ **WireGuard config**។
 
-- ម៉ាស៊ីនបម្រើទាំង 12 ដែលដាក់ជាមួយក្នុងកម្មវិធីសម្រាប់ **ជាគំរូ UI (`គំរូ` / Sample)** មានទម្រង់ config ត្រឹមត្រូវ ប៉ុន្តែមិនមែនជា Server VPN ដែលដំណើរការពិតទេ។ ពេលចុចភ្ជាប់ក្នុងម៉ាស៊ីនបម្រើទាំងនេះ កម្មវិធីនឹងផ្ញើសាររំលឹកឱ្យអ្នកដាក់ Config ពិត។
-- **របៀបបញ្ចូល VPN Server ពិតរបស់អ្នក (មាន 3 វិធី)**៖
-  1. **Import ឯកសារ `.conf` ផ្ទាល់ក្នុងទូរស័ព្ទ៖** បើកកម្មវិធី -> ផ្ទាំង Tools ឬ Servers -> ចុច `ជ្រើសឯកសារ .conf` ហើយជ្រើសឯកសារ config ពីអ្នកផ្ដល់ជូន VPN (WireGuard `.conf`)។
-  2. **កែម៉ាស៊ីនបម្រើក្នុងបញ្ជី៖** នៅផ្ទាំង `ម៉ាស៊ីនបម្រើ` ចុចរូបខ្ពាង (✏️) នៅលើម៉ាស៊ីនបម្រើណាមួយ -> ផ្ទុំលទ្ធផល `.conf` ពិតហើយចុច `រក្សាទុក`។ វាអាចដាក់បានជាអចិន្ត្រៃយ៍ និងភ្ជាប់បានភ្លាមៗ។
-  3. **បញ្ចូលបញ្ជី Server តាមអ៊ីនធឺណិតសម្រាប់អ្នកទាំងអស់ (Owner update)**៖ ដាក់ឯកសារដូចទម្រង់ `assets/servers.json` របស់យើងទៅដាក់នៅលើ GitHub (ឧ. `https://raw.githubusercontent.com/USERNAME/OsjaVPN/main/assets/servers.json`) ដែលផ្ទុំ config ពិតរបស់អ្នកហើយកំណត់ `placeholder: false` រួចដាក់ URL នោះក្នុង GitHub Variable `OSJA_SERVERS_URL` ឬក្នុងផ្ទាំង Settings របស់កម្មវិធី។ អ្នកប្រើទាំងអស់ទទួលបានបញ្ជីម៉ាស៊ីនបម្រើថ្មីដោយមិនចាំបាច់ដាក់កម្មវិធីថ្មីទៀតទេ!
+- **របៀបដាក់ម៉ាស៊ីនបម្រើពិតរបស់អ្នក (មាន 3 វិធី)**៖
+  1. **ផ្ទុំតំណ VLESS (និយមបំផុត — សម្រាប់ Android)**៖ បើកកម្មវិធី -> ផ្ទាំង `ម៉ាស៊ីនបម្រើ` ឬ `ឧបករណ៍` -> ចុចប៊ូតុង **ផ្ទុំតំណ VLESS** -> ផ្ទុំតំណ `vless://...` ពីអ្នកផ្ដល់ជូន VPN របស់អ្នក (អាចផ្ទុំច្រើនតំណម្ដង ម្ដងមួយជួរ) រួចចុច `រក្សាទុក`។ កម្មវិធីនឹងបង្ហាញចំនួនតំណដែលរកឃើញ ហើយបន្ថែមវាទៅបញ្ជីភ្លាមៗ បន្ទាប់មកចុចភ្ជាប់បានដោយផ្ទាល់តាម Xray core ដែលបង្កប់ក្នុងកម្មវិធី (គ្មានកម្មវិធីខាងក្រៅ)។ គាំទ្រ TLS, Reality, WebSocket, gRPC និង XTLS-Vision។
+  2. **Import ឯកសារ `.conf` (WireGuard — ដំណើរការទាំង Android និង iOS)**៖ បើកកម្មវិធី -> ផ្ទាំង Tools ឬ Servers -> ចុច `ជ្រើសឯកសារ .conf` ហើយជ្រើសឯកសារ config ពីអ្នកផ្ដល់ជូន VPN (WireGuard `.conf`) ឬផ្ទុំអក្សរ Config ដោយផ្ទាល់ក្នុងប្រអប់ផ្ទុំក៏បាន។
+  3. **បញ្ចូលបញ្ជី Server តាមអ៊ីនធឺណិតសម្រាប់អ្នកទាំងអស់ (Owner update)**៖ ដាក់ឯកសារ JSON ដូចទម្រង់ `assets/servers.json` ទៅដាក់នៅលើ GitHub Raw (ឧ. `https://raw.githubusercontent.com/USERNAME/OsjaVPN/main/assets/servers.json`) រួចដាក់ URL នោះក្នុង GitHub Variable `OSJA_SERVERS_URL` ឬក្នុងផ្ទាំង Settings របស់កម្មវិធី។ អ្នកប្រើទាំងអស់ទទួលបានបញ្ជីម៉ាស៊ីនបម្រើថ្មីដោយមិនចាំបាច់ដាក់កម្មវិធីថ្មីទៀតទេ! ធាតុ VLESS ក្នុងបញ្ជីអាចសរសេរជាទម្រង់ខាងក្រោម៖
+
+```json
+[
+  {
+    "id": "vless-sg-1",
+    "country": "Singapore VLESS",
+    "countryCode": "SG",
+    "flag": "🇸🇬",
+    "city": "Singapore 01",
+    "region": "asia",
+    "protocol": "vless",
+    "config": "vless://UUID@example.com:443?encryption=none&security=tls&sni=example.com&type=ws&path=%2Fpath#ឈ្មោះម៉ាស៊ីនបម្រើ"
+  }
+]
+```
+
+  (បើមិនដាក់ `"protocol": "vless"` ទេ កម្មវិធីក៏អាចសម្គាល់បានដោយស្វ័យប្រវត្តិពី `vless://` នៅដើម config ដែរ។ ធាតុ WireGuard រក្សាទម្រង់ដូចដើម។)
+
+- **របៀបទទួលបានតំណ VLESS ផ្ទាល់ខ្លួនរបស់អ្នក**៖ តំណ VLESS បានមកពីអ្នកផ្ដល់ជូន VPN ដែលប្រើ Xray/V2Ray (ជាទូទៅគេចែកជាតំណ `vless://...` ក្នុង Telegram ឬក្នុងគណនីអ្នកប្រើ) ឬបើអ្នកគ្រប់គ្រង Server ផ្ទាល់ខ្លួន អាចដំឡើង Xray-core លើ VPS ហើយបង្កើតតំណសម្រាប់អ្នកប្រើ។
 - **របៀបទទួលបាន WireGuard `.conf` ផ្ទាល់ខ្លួនរបស់អ្នក**៖ អ្នកអាចជួល VPS (ឧ. DigitalOcean, Vultr, Hetzner) ហើយដំឡើង WireGuard សាមញ្ញដូចជា `wg-easy` (មានផ្ទាំងគ្រប់គ្រង Web និងបង្កើត `.conf` ភ្លាមៗ) ឬទាញយក config ពីសេវាកម្ម VPN ដែលគាំទ្រ WireGuard។
 
 ---
@@ -273,13 +293,13 @@ flutter build ipa --no-codesign --release
 ឆ្លើយ៖ ពិនិត្យថា Webhook ភ្ជាប់ហើយដោយបើក `https://api.telegram.org/bot<TOKEN>/getWebhookInfo` មើលផ្នែក `url` ត្រូវជា `...workers.dev/webhook/telegram` និង `last_error_message` មិនមានកំហុស។ បើ Webhook មិនទាន់ដាក់ សូមដំណើរការស្គ្រីប `python3 scripts/setup_telegram_bot.py` នៅជំហានទី 4។ ឬចុចប៊ូតុង **"ពិនិត្យឡើងវិញឥឡូវនេះ"** ក្នុងកម្មវិធី។
 
 **សួរ៖ APK ភ្ជាប់ជោគជ័យ ប៉ុន្តែអ្នកប្រើទាញទិន្នន័យមិនបាន?**
-ឆ្លើយ៖ ប្រហែលជាបានភ្ជាប់ម៉ាស៊ីនបម្រើគំរូ (`Sample`) ឬ Config WireGuard មិនទាន់បានសកម្មភាពលើម៉ាស៊ីនបម្រើពិត។ សូម Import ឯកសារ `.conf` ដែលអ្នកបានសាកល្បងលើកម្មវិធី WireGuard ផ្លូវការរួចមិនមែនបរាជ័យទេ។
+ឆ្លើយ៖ ពិនិត្យថា (១) តំណ VLESS ឬ Config WireGuard ដែលផ្ទុំចូលនៅតែមានសុពលភាព (សាកល្បងបើកលើកម្មវិធីផ្លូវការដូចជា v2rayNG ឬ WireGuard ផ្លូវការមើល) និង (២) តំណ VLESS ដំណើរការតែលើ Android ប៉ុណ្ណោះ — នៅលើ iOS សូមប្រើ WireGuard `.conf` ជំនួស។
 
 **សួរ៖ ម៉ាស៊ីនបម្រើក្នុងកម្មវិធីមិនមានតំបន់របស់ខ្ញុំ?**
-ឆ្លើយ៖ បង្កើតឯកសារ JSON ផ្ទាល់ខ្លួនតាមទម្រង់ `assets/servers.json` ហើយដាក់ក្នុង GitHub Raw រួចដាក់តំណភ្ជាប់នោះក្នុង Settings ឬ Variable `OSJA_SERVERS_URL`។
+ឆ្លើយ៖ ផ្ទុំតំណ VLESS របស់តំបន់នោះចូលដោយផ្ទាល់ ឬបង្កើតឯកសារ JSON ផ្ទាល់ខ្លួន (គាំទ្រទាំងធាតុ VLESS និង WireGuard) ហើយដាក់ក្នុង GitHub Raw រួចដាក់តំណភ្ជាប់នោះក្នុង Settings ឬ Variable `OSJA_SERVERS_URL`។
 
 ---
 
 ## អាជ្ញាបណ្ណ
 
-គម្រោងប្រើបណ្ណាល័យកូដបើកចំហពី WireGuard (`wireguard-android` tunnel library នៅក្រោម Apache-2.0 និងកូដ `WireGuardKit`/`WireGuardKitGo` នៅក្នុង `ios/PacketTunnel/` ដែលយកពី `wireguard-apple` commit `2fec12a6e1f6e3460b6ee483aa00ad29cddadab1` នៅក្រោម MIT License — ឯកសារអាជ្ញាបណ្ណដើមនៅថត `ios/PacketTunnel/Vendor/LICENSE-WireGuard.txt` និងពុម្ពអក្សរពី Noto Sans Khmer ក្រោម SIL OFL មានឯកសារ `assets/fonts/OFL.txt`)។
+គម្រោងប្រើបណ្ណាល័យកូដបើកចំហដូចខាងក្រោម៖ **flutter_v2ray** (MIT) ដែលបង្កប់ **Xray core** (Mozilla Public License 2.0) សម្រាប់ tunnel VLESS លើ Android រួមទាំង tun2socks របស់ badvpn (Ambroz Bizjak); បណ្ណាល័យរបស់ WireGuard (`wireguard-android` tunnel library នៅក្រោម Apache-2.0 និងកូដ `WireGuardKit`/`WireGuardKitGo` នៅក្នុង `ios/PacketTunnel/` ដែលយកពី `wireguard-apple` commit `2fec12a6e1f6e3460b6ee483aa00ad29cddadab1` នៅក្រោម MIT License — ឯកសារអាជ្ញាបណ្ណដើមនៅថត `ios/PacketTunnel/Vendor/LICENSE-WireGuard.txt`) និងពុម្ពអក្សរពី Noto Sans Khmer ក្រោម SIL OFL មានឯកសារ `assets/fonts/OFL.txt`)។
