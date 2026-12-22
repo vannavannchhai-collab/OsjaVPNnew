@@ -25,6 +25,8 @@ class LogEntry {
 }
 
 class VpnController extends ChangeNotifier {
+  static const String _remoteCacheKey = 'pref_remote_servers_cache';
+
   final VpnBridge bridge;
   final ServerRepository repository;
   final SoundService sound;
@@ -106,6 +108,9 @@ class VpnController extends ChangeNotifier {
 
   bool get isBusyConnect => _busyConnect;
 
+  bool _isValidConfig(String text) =>
+      VpnServer.isValidVless(text) || VpnServer.isValidWgQuick(text);
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -129,7 +134,12 @@ class VpnController extends ChangeNotifier {
         final list = jsonDecode(customRaw) as List;
         _customServers
           ..clear()
-          ..addAll(list.whereType<Map>().map((m) => VpnServer.fromJson(m.cast<String, dynamic>())));
+          ..addAll(
+            list
+                .whereType()
+                .map((m) => VpnServer.fromJson(m.cast<String, dynamic>()))
+                .where((s) => !s.placeholder && _isValidConfig(s.config)),
+          );
       } catch (_) {}
     }
     final overridesRaw = prefs.getString(StorageService.keyServerOverrides);
@@ -141,14 +151,19 @@ class VpnController extends ChangeNotifier {
           ..addAll(map.map((k, v) => MapEntry(k, v as String)));
       } catch (_) {}
     }
-    final remoteCache = prefs.getString('pref_remote_servers_cache');
+    final remoteCache = prefs.getString(_remoteCacheKey);
     if (remoteCache != null && _remoteServers.isEmpty) {
       try {
-        _remoteServers = repository.parseServerList(jsonDecode(remoteCache));
+        _remoteServers = repository
+            .parseServerList(jsonDecode(remoteCache))
+            .where((s) => !s.placeholder)
+            .toList();
       } catch (_) {}
     }
 
-    await _rebuildServers(preserveSelectionId: prefs.getString(StorageService.keySelectedServer));
+    await _rebuildServers(
+      preserveSelectionId: prefs.getString(StorageService.keySelectedServer),
+    );
     _state = VpnUiState.disconnected;
     addLog('App initialized. Loaded ${_servers.length} server profiles.');
     await _syncInitialStatus();
@@ -159,6 +174,18 @@ class VpnController extends ChangeNotifier {
     }
   }
 
+  Future<void> clearSampleCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_remoteCacheKey);
+    await prefs.remove(StorageService.keyServerOverrides);
+    _remoteServers.clear();
+    _overrides.clear();
+    _customServers.removeWhere((s) => s.placeholder);
+    await _persistProfiles();
+    await _rebuildServers();
+    addLog('Cleared sample server cache and overrides.');
+  }
+
   Future<void> _syncInitialStatus() async {
     final native = await bridge.getStatus();
     if (native.state == 'connected') {
@@ -166,7 +193,9 @@ class VpnController extends ChangeNotifier {
       _rxBytes = native.rxBytes;
       _txBytes = native.txBytes;
       if (native.name.isNotEmpty) {
-        final match = _servers.where((s) => s.id == _connectedServerId || s.countryCode == native.name);
+        final match = _servers.where(
+          (s) => s.id == _connectedServerId || s.countryCode == native.name,
+        );
         if (match.isNotEmpty) _selectedServer = match.first;
       }
       _startTimer();
@@ -181,9 +210,11 @@ class VpnController extends ChangeNotifier {
 
     void addServer(VpnServer s) {
       final overridden = _overrides[s.id];
-      byId[s.id] = overridden != null
+      final candidate = overridden != null
           ? s.copyWith(config: overridden, placeholder: false)
           : s;
+      if (candidate.placeholder && !candidate.custom) return;
+      byId[candidate.id] = candidate;
     }
 
     for (final s in bundled) {
@@ -206,16 +237,25 @@ class VpnController extends ChangeNotifier {
         _selectedServer = found.first;
       }
     }
-    if (_selectedServer == null || !_servers.any((s) => s.id == _selectedServer!.id)) {
+    if (_selectedServer == null ||
+        !_servers.any((s) => s.id == _selectedServer!.id)) {
       if (_customServers.isNotEmpty) {
-        _selectedServer = _servers.firstWhere((s) => s.id == _customServers.first.id, orElse: () => _servers.first);
+        _selectedServer = _servers.firstWhere(
+          (s) => s.id == _customServers.first.id,
+          orElse: () => _servers.first,
+        );
       } else if (_servers.isNotEmpty) {
         _selectedServer = _servers.first;
+      } else {
+        _selectedServer = null;
       }
     }
     if (_selectedServer != null) {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(StorageService.keySelectedServer, _selectedServer!.id);
+      await prefs.setString(
+        StorageService.keySelectedServer,
+        _selectedServer!.id,
+      );
     }
     _notify();
   }
@@ -238,9 +278,7 @@ class VpnController extends ChangeNotifier {
     if (_pingingIds.contains(server.id)) return _pingResults[server.id];
     _pingingIds.add(server.id);
     _notify();
-    final host = server.host;
-    final port = server.port;
-    final ms = await bridge.measurePing(host, port);
+    final ms = await bridge.measurePing(server.host, server.port);
     if (ms != null) {
       _pingResults[server.id] = ms;
       _pingFailed.remove(server.id);
@@ -252,12 +290,14 @@ class VpnController extends ChangeNotifier {
     return ms;
   }
 
-  Future<void> pingAllServers({bool onlyFiltered = false, List<VpnServer>? targets}) async {
+  Future<void> pingAllServers({
+    bool onlyFiltered = false,
+    List<VpnServer>? targets,
+  }) async {
     if (_isPingingAll) return;
     _isPingingAll = true;
     _notify();
     final list = targets ?? _servers;
-    // Run in small concurrent batches of 6 to avoid network congestion.
     for (var i = 0; i < list.length; i += 6) {
       final batch = list.skip(i).take(6).toList();
       await Future.wait(batch.map((s) => pingServer(s)));
@@ -279,10 +319,13 @@ class VpnController extends ChangeNotifier {
 
   Future<void> connect({VpnServer? server}) async {
     final target = server ?? _selectedServer;
-    if (target == null || _busyConnect || _state == VpnUiState.connected || _state == VpnUiState.connecting) {
+    if (target == null ||
+        _busyConnect ||
+        _state == VpnUiState.connected ||
+        _state == VpnUiState.connecting) {
       return;
     }
-    if (!VpnServer.isValidWgQuick(target.config)) {
+    if (!_isValidConfig(target.config)) {
       _notice = 'invalid_config';
       _notify();
       return;
@@ -292,7 +335,11 @@ class VpnController extends ChangeNotifier {
     _state = VpnUiState.connecting;
     _pollFailures = 0;
     _notify();
-    addLog('Connecting to ${target.country} (${target.host}:${target.port}) via WireGuard...');
+
+    final protocol = target.isVless ? 'VLESS' : 'WireGuard';
+    addLog(
+      'Connecting to ${target.country} (${target.host}:${target.port}) via $protocol...',
+    );
 
     try {
       var native = await bridge.connect(config: target.config, name: target.id);
@@ -319,7 +366,10 @@ class VpnController extends ChangeNotifier {
       _notice = 'connect_timeout';
     } catch (e) {
       _state = VpnUiState.disconnected;
-      final message = e.toString().replaceAll('PlatformException(', '').replaceAll(')', '');
+      final message = e
+          .toString()
+          .replaceAll('PlatformException(', '')
+          .replaceAll(')', '');
       addLog('Connection failed: $message');
       _notice = message;
     } finally {
@@ -340,15 +390,16 @@ class VpnController extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
-    if (_state == VpnUiState.disconnected || _state == VpnUiState.disconnecting) return;
+    if (_state == VpnUiState.disconnected ||
+        _state == VpnUiState.disconnecting) {
+      return;
+    }
     _timer?.cancel();
     _state = VpnUiState.disconnecting;
     _notify();
     try {
       await bridge.disconnect();
-    } catch (_) {
-      // Ensure UI returns to disconnected even if bridge reported error.
-    }
+    } catch (_) {}
     _state = VpnUiState.disconnected;
     _downBps = 0;
     _upBps = 0;
@@ -385,8 +436,10 @@ class VpnController extends ChangeNotifier {
       try {
         final native = await bridge.getTraffic();
         if (_state != VpnUiState.connected) return;
-        if (native.state == 'disconnected' && native.rxBytes == 0 && native.txBytes == 0 && native.name.isEmpty) {
-          // On Android native state is authoritative; ignore if we know iOS session is just querying traffic.
+        if (native.state == 'disconnected' &&
+            native.rxBytes == 0 &&
+            native.txBytes == 0 &&
+            native.name.isEmpty) {
           final direct = await bridge.getStatus();
           if (direct.state == 'disconnected' && _pollFailures > 2) {
             _timer?.cancel();
@@ -404,7 +457,9 @@ class VpnController extends ChangeNotifier {
 
         final deltaRx = native.rxBytes - _rxBytes;
         final deltaTx = native.txBytes - _txBytes;
-        if (deltaRx >= 0 && deltaTx >= 0 && native.rxBytes + native.txBytes >= _rxBytes + _txBytes) {
+        if (deltaRx >= 0 &&
+            deltaTx >= 0 &&
+            native.rxBytes + native.txBytes >= _rxBytes + _txBytes) {
           _downBps = _downBps * 0.35 + deltaRx * 0.65;
           _upBps = _upBps * 0.35 + deltaTx * 0.65;
           _rxBytes = native.rxBytes;
@@ -443,7 +498,9 @@ class VpnController extends ChangeNotifier {
       _lastSpeedTest = result;
       _speedMbps = result.averageMbps;
       _peakMbps = result.peakMbps;
-      addLog('Speed test finished: ${result.averageMbps.toStringAsFixed(2)} Mbps (peak ${result.peakMbps.toStringAsFixed(2)}).');
+      addLog(
+        'Speed test finished: ${result.averageMbps.toStringAsFixed(2)} Mbps (peak ${result.peakMbps.toStringAsFixed(2)}).',
+      );
     } catch (e) {
       addLog('Speed test error: $e');
       _notice = 'speed_test_error';
@@ -472,25 +529,42 @@ class VpnController extends ChangeNotifier {
 
   bool importConfigText(String text, {String? label}) {
     final clean = text.trim();
-    if (!VpnServer.isValidWgQuick(clean)) return false;
-
-    // If an existing custom profile has identical keys+endpoint, replace it.
-    final key = VpnServer.extractPrivateKey(clean);
-    final host = VpnServer.parseEndpoint(clean).$1;
-    final existingIndex = _customServers.indexWhere(
-      (s) => VpnServer.extractPrivateKey(s.config) == key && s.host == host,
-    );
+    if (!_isValidConfig(clean)) return false;
 
     final VpnServer server;
-    if (existingIndex >= 0) {
-      final prev = _customServers[existingIndex];
-      server = prev.copyWith(
-        config: clean,
-        country: (label != null && label.trim().isNotEmpty) ? label.trim() : prev.country,
-        placeholder: false,
+    final int existingIndex;
+
+    if (VpnServer.isValidVless(clean)) {
+      final (host, port) = VpnServer.parseEndpoint(clean);
+      existingIndex = _customServers.indexWhere(
+        (s) => s.config.trim() == clean || (s.isVless && s.host == host && s.port == port),
       );
+      if (existingIndex >= 0) {
+        final prev = _customServers[existingIndex];
+        server = prev.copyWith(
+          config: clean,
+          country: (label != null && label.trim().isNotEmpty) ? label.trim() : prev.country,
+          placeholder: false,
+        );
+      } else {
+        server = VpnServer.fromVlessUri(clean, label: label, placeholder: false, custom: true);
+      }
     } else {
-      server = VpnServer.fromWgConfig(clean, label: label, placeholder: false, custom: true);
+      final key = VpnServer.extractPrivateKey(clean);
+      final host = VpnServer.parseEndpoint(clean).$1;
+      existingIndex = _customServers.indexWhere(
+        (s) => VpnServer.extractPrivateKey(s.config) == key && s.host == host,
+      );
+      if (existingIndex >= 0) {
+        final prev = _customServers[existingIndex];
+        server = prev.copyWith(
+          config: clean,
+          country: (label != null && label.trim().isNotEmpty) ? label.trim() : prev.country,
+          placeholder: false,
+        );
+      } else {
+        server = VpnServer.fromWgConfig(clean, label: label, placeholder: false, custom: true);
+      }
     }
 
     if (existingIndex >= 0) {
@@ -501,22 +575,24 @@ class VpnController extends ChangeNotifier {
     _selectedServer = server;
     _persistProfiles();
     _rebuildServers(preserveSelectionId: server.id);
-    addLog('Imported custom WireGuard profile: ${server.country}.');
+    addLog('Imported custom profile: ${server.country}.');
     return true;
   }
 
-  /// UI-friendly import result: 'ok', 'cancelled', or 'invalid'.
   Future<String> pickAndImportFile() async {
     try {
       final file = await FilePicker.pickFile(
-        dialogTitle: 'Select WireGuard .conf',
+        dialogTitle: 'Select VLESS or WireGuard config',
         type: FileType.custom,
-        allowedExtensions: ['conf', 'txt'],
+        allowedExtensions: ['conf', 'txt', 'json'],
       );
       if (file == null) return 'cancelled';
       final bytes = await file.readAsBytes();
       final text = utf8.decode(bytes, allowMalformed: true);
-      final baseName = file.name.replaceAll(RegExp(r'\.(conf|txt)$', caseSensitive: false), '');
+      final baseName = file.name.replaceAll(
+        RegExp(r'\.(conf|txt|json)$', caseSensitive: false),
+        '',
+      );
       final ok = importConfigText(text, label: baseName.isEmpty ? null : baseName);
       return ok ? 'ok' : 'invalid';
     } catch (e) {
@@ -527,7 +603,7 @@ class VpnController extends ChangeNotifier {
 
   bool updateServerConfig(VpnServer server, String configText, {String? newLabel}) {
     final clean = configText.trim();
-    if (!VpnServer.isValidWgQuick(clean)) return false;
+    if (!_isValidConfig(clean)) return false;
 
     if (server.custom) {
       final idx = _customServers.indexWhere((s) => s.id == server.id);
@@ -535,7 +611,9 @@ class VpnController extends ChangeNotifier {
         final updated = server.copyWith(
           config: clean,
           placeholder: false,
-          country: (newLabel != null && newLabel.trim().isNotEmpty) ? newLabel.trim() : server.country,
+          country: (newLabel != null && newLabel.trim().isNotEmpty)
+              ? newLabel.trim()
+              : server.country,
         );
         _customServers[idx] = updated;
         if (_selectedServer?.id == server.id) _selectedServer = updated;
@@ -547,7 +625,9 @@ class VpnController extends ChangeNotifier {
         final updated = _servers[idx].copyWith(
           config: clean,
           placeholder: false,
-          country: (newLabel != null && newLabel.trim().isNotEmpty) ? newLabel.trim() : _servers[idx].country,
+          country: (newLabel != null && newLabel.trim().isNotEmpty)
+              ? newLabel.trim()
+              : _servers[idx].country,
         );
         _servers[idx] = updated;
         if (_selectedServer?.id == server.id) _selectedServer = updated;
@@ -572,19 +652,33 @@ class VpnController extends ChangeNotifier {
 
   Future<void> _persistProfiles() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(StorageService.keyCustomServers, jsonEncode(_customServers.map((s) => s.toJson()).toList()));
-    await prefs.setString(StorageService.keyServerOverrides, jsonEncode(_overrides));
+    await prefs.setString(
+      StorageService.keyCustomServers,
+      jsonEncode(_customServers.map((s) => s.toJson()).toList()),
+    );
+    await prefs.setString(
+      StorageService.keyServerOverrides,
+      jsonEncode(_overrides),
+    );
   }
 
-  Future<bool> refreshOnlineServers({String? overrideUrl, bool notifyOnSuccess = true}) async {
+  Future<bool> refreshOnlineServers({
+    String? overrideUrl,
+    bool notifyOnSuccess = true,
+  }) async {
     final url = (overrideUrl ?? getServersUrl()).trim();
     if (url.isEmpty) return false;
     try {
-      final fetched = await repository.loadRemote(url);
+      final fetched = (await repository.loadRemote(url))
+          .where((s) => !s.placeholder)
+          .toList();
       if (fetched.isEmpty) return false;
       _remoteServers = fetched;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('pref_remote_servers_cache', jsonEncode(fetched.map((s) => s.toJson()).toList()));
+      await prefs.setString(
+        _remoteCacheKey,
+        jsonEncode(fetched.map((s) => s.toJson()).toList()),
+      );
       await _rebuildServers(preserveSelectionId: _selectedServer?.id);
       addLog('Loaded ${fetched.length} servers from remote URL.');
       if (notifyOnSuccess) _notice = 'servers_refreshed';
