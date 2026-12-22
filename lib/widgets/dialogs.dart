@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../controllers/vpn_controller.dart';
+import '../models/vpn_server.dart';
+
 class VlessEntry {
   final String name;
   final String uri;
@@ -82,12 +85,16 @@ class _VlessConfigDialogState extends State<_VlessConfigDialog> {
   }
 
   Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.textPlain);
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = (data?.text ?? '').trim();
     if (text.isEmpty) {
-      setState(() => _errorText = 'Clipboard ទទេ។ សូម Copy តំណ vless:// ជាមុន។');
+      if (!mounted) return;
+      setState(() {
+        _errorText = 'Clipboard ទទេ។ សូម Copy តំណ vless:// ជាមុន។';
+      });
       return;
     }
+    if (!mounted) return;
     setState(() {
       _uriCtrl.text = text;
       if (_nameCtrl.text.trim().isEmpty) {
@@ -99,10 +106,7 @@ class _VlessConfigDialogState extends State<_VlessConfigDialog> {
   }
 
   void _save() {
-    final entry = VlessEntry.parse(
-      _uriCtrl.text,
-      customName: _nameCtrl.text,
-    );
+    final entry = VlessEntry.parse(_uriCtrl.text, customName: _nameCtrl.text);
     if (entry == null) {
       setState(() {
         _errorText =
@@ -169,4 +173,84 @@ class _VlessConfigDialogState extends State<_VlessConfigDialog> {
       ],
     );
   }
+}
+
+Future<void> startServerWithPlaceholderCheck(
+  BuildContext context,
+  VpnController controller,
+  VpnServer server,
+) async {
+  controller.selectServer(server);
+  await controller.connect(server: server);
+}
+
+Future<void> showConfigEditorDialog(
+  BuildContext context,
+  VpnController controller, {
+  VpnServer? server,
+}) async {
+  final initial = (server != null && server.isVless)
+      ? VlessEntry.parse(server.config, customName: server.country)
+      : null;
+  final entry = await showVlessConfigDialog(context, initial: initial);
+  if (entry == null || !context.mounted) return;
+
+  final ok = server != null
+      ? controller.updateServerConfig(server, entry.uri, newLabel: entry.name)
+      : controller.importConfigText(entry.uri, label: entry.name);
+
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        ok ? 'បានរក្សាទុក VLESS: ${entry.name}' : 'តំណ VLESS មិនត្រឹមត្រូវ។',
+      ),
+    ),
+  );
+}
+
+Future<void> showSpeedTestDialog(
+  BuildContext context,
+  VpnController controller,
+) async {
+  await controller.runSpeedTest();
+  if (!context.mounted) return;
+  final last = controller.lastSpeedTest;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('លទ្ធផលតេស្តល្បឿន'),
+      content: Text(
+        last == null
+            ? 'មិនមានទិន្នន័យតេស្ត។'
+            : 'មធ្យម: ${last.averageMbps.toStringAsFixed(2)} Mbps\nកំពូល: ${last.peakMbps.toStringAsFixed(2)} Mbps',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('បិទ'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> showPublicIpDialog(
+  BuildContext context,
+  VpnController controller,
+) async {
+  await controller.checkPublicIp();
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Public IP'),
+      content: Text(controller.publicIp ?? 'មិនអាចទាញ IP បាន។'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('បិទ'),
+        ),
+      ],
+    ),
+  );
 }
