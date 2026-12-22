@@ -55,6 +55,14 @@ android {
             }
         }
     }
+
+    // flutter_v2ray (Xray) launches a bundled tun2socks binary from the native
+    // library dir, so the jniLibs must be extracted instead of page-aligned.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
