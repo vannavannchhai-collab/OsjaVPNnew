@@ -40,11 +40,11 @@ class ToolsScreen extends StatelessWidget {
         onTap: () => showPublicIpDialog(context),
       ),
       (
-        icon: Icons.post_add_rounded,
+        icon: Icons.content_paste_rounded,
         color: AppColors.amber,
-        title: s.pasteConfigBtn,
+        title: s.pasteVlessBtn,
         subtitle: null,
-        onTap: () => showConfigEditorDialog(context),
+        onTap: () => showPasteLinkDialog(context),
       ),
       (
         icon: Icons.folder_open_rounded,
@@ -187,9 +187,12 @@ class ToolsScreen extends StatelessWidget {
                               for (final c in customs)
                                 ListTile(
                                   contentPadding: EdgeInsets.zero,
-                                  leading: const Text('🛡️', style: TextStyle(fontSize: 24)),
+                                  leading: Text(c.isVless ? '⚡' : '🛡️', style: const TextStyle(fontSize: 24)),
                                   title: Text(c.country, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  subtitle: Text('${c.host}:${c.port}', style: const TextStyle(fontSize: 11)),
+                                  subtitle: Text(
+                                    c.isVless ? '${s.vlessBadge} • ${c.host}:${c.port}' : '${c.host}:${c.port}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
                                   trailing: Wrap(
                                     spacing: 4,
                                     children: [
