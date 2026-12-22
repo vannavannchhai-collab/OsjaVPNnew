@@ -1,8 +1,8 @@
 #!/bin/sh
 # This is a generated file; do not edit or check into version control.
 export "FLUTTER_ROOT=/tmp/flutter"
-export "FLUTTER_APPLICATION_PATH=/mnt/agents/output/OsjaVPN"
-export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=/mnt/agents/output/OsjaVPN/ios/Flutter/ephemeral/Packages/.packages/FlutterFramework"
+export "FLUTTER_APPLICATION_PATH=/home/z/my-project/extracted/osja/OsjaVPN"
+export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=/home/z/my-project/extracted/osja/OsjaVPN/ios/Flutter/ephemeral/Packages/.packages/FlutterFramework"
 export "COCOAPODS_PARALLEL_CODE_SIGN=true"
 export "FLUTTER_TARGET=lib/main.dart"
 export "FLUTTER_BUILD_DIR=build"
