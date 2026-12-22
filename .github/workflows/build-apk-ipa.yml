@@ -84,11 +84,7 @@ jobs:
           SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
           APP_VERSION: ${{ github.ref_name }}
         run: |
-          set -euo pipefail
           ARGS=()
-          API_URL="$(printf '%s' "${API_URL:-}" | tr -d '\r\n' | xargs)"
-          GROUP_URL="$(printf '%s' "${GROUP_URL:-}" | tr -d '\r\n' | xargs)"
-          SERVERS_URL="$(printf '%s' "${SERVERS_URL:-}" | tr -d '\r\n' | xargs)"
           if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
           if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
           if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
@@ -108,11 +104,9 @@ jobs:
             fi
           done
 
-          (
-            cd out
-            sha256sum *.apk > checksums-sha256.txt
-            ls -lh
-          )
+          cd out
+          sha256sum *.apk > checksums-sha256.txt
+          ls -lh
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
@@ -144,87 +138,27 @@ jobs:
           cache: false
 
       - name: Configure PacketTunnel target in Xcode project
-        run: |
-          python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
-          plutil -lint ios/Runner.xcodeproj/project.pbxproj
+        run: python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
 
       - name: Get packages
         run: flutter pub get
 
-      - name: Install CocoaPods (if Podfile exists)
-        run: |
-          set -euo pipefail
-          if [ -f "ios/Podfile" ]; then
-            cd ios
-            pod install --repo-update
-          else
-            echo "No ios/Podfile found — skipping pod install."
-          fi
-
-      - name: Build iOS framework/app (no codesign)
+      - name: Build unsigned iOS xcarchive
         env:
           API_URL: ${{ vars.OSJA_API_BASE_URL }}
           GROUP_URL: ${{ vars.TELEGRAM_GROUP_URL }}
           SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
         run: |
-          set -euo pipefail
           ARGS=()
-          API_URL="$(printf '%s' "${API_URL:-}" | tr -d '\r\n' | xargs)"
-          GROUP_URL="$(printf '%s' "${GROUP_URL:-}" | tr -d '\r\n' | xargs)"
-          SERVERS_URL="$(printf '%s' "${SERVERS_URL:-}" | tr -d '\r\n' | xargs)"
           if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
           if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
           if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
 
-          flutter build ios --release --no-codesign "${ARGS[@]}"
-
-      - name: Archive unsigned Runner.xcarchive with PacketTunnel
-        env:
-          API_URL: ${{ vars.OSJA_API_BASE_URL }}
-          GROUP_URL: ${{ vars.TELEGRAM_GROUP_URL }}
-          SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
-        run: |
-          set -euo pipefail
-          DART_DEFINES=()
-          API_URL="$(printf '%s' "${API_URL:-}" | tr -d '\r\n' | xargs)"
-          GROUP_URL="$(printf '%s' "${GROUP_URL:-}" | tr -d '\r\n' | xargs)"
-          SERVERS_URL="$(printf '%s' "${SERVERS_URL:-}" | tr -d '\r\n' | xargs)"
-          if [ -n "$API_URL" ]; then DART_DEFINES+=("OSJA_API_BASE_URL=$API_URL"); fi
-          if [ -n "$GROUP_URL" ]; then DART_DEFINES+=("TELEGRAM_GROUP_URL=$GROUP_URL"); fi
-          if [ -n "$SERVERS_URL" ]; then DART_DEFINES+=("OSJA_SERVERS_URL=$SERVERS_URL"); fi
-
-          ENCODED_DEFINES=""
-          if [ "${#DART_DEFINES[@]}" -gt 0 ]; then
-            JOINED="$(IFS=,; echo "${DART_DEFINES[*]}")"
-            ENCODED_DEFINES="DART_DEFINES=$(printf '%s' "$JOINED" | base64 | tr -d '\n')"
-          fi
-
-          mkdir -p build/ios/archive
-
-          if [ -d "ios/Runner.xcworkspace" ]; then
-            CONTAINER_ARGS=(-workspace ios/Runner.xcworkspace)
-          elif [ -d "ios/Runner.xcodeproj" ]; then
-            CONTAINER_ARGS=(-project ios/Runner.xcodeproj)
-          else
-            echo "::error::Neither ios/Runner.xcworkspace nor ios/Runner.xcodeproj was found."
-            exit 1
-          fi
-
-          xcodebuild archive \
-            "${CONTAINER_ARGS[@]}" \
-            -scheme Runner \
-            -configuration Release \
-            -sdk iphoneos \
-            -archivePath build/ios/archive/Runner.xcarchive \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=NO \
-            ${ENCODED_DEFINES}
+          # Note: flutter build ipa --no-codesign builds Runner.xcarchive and skips IPA export.
+          flutter build ipa --no-codesign --release "${ARGS[@]}"
 
       - name: Package unsigned IPA and verify extension embedded
         run: |
-          set -euo pipefail
           ARCHIVE_APP="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
           if [ ! -d "$ARCHIVE_APP" ]; then
             echo "::error::Runner.app not found inside archive"
@@ -233,7 +167,7 @@ jobs:
           fi
           if [ ! -d "$ARCHIVE_APP/PlugIns/PacketTunnel.appex" ]; then
             echo "::error::PacketTunnel.appex is missing from Runner.app/PlugIns"
-            ls -la "$ARCHIVE_APP/PlugIns" || true
+            ls -la "$ARCHIVE_APP" || true
             exit 1
           fi
 
@@ -243,11 +177,9 @@ jobs:
           (cd /tmp/osja_payload && zip -qry "$GITHUB_WORKSPACE/out/OsjaVPN-ios-unsigned.ipa" Payload)
           rm -rf /tmp/osja_payload
 
-          (
-            cd out
-            shasum -a 256 OsjaVPN-ios-unsigned.ipa > checksums-ios-sha256.txt
-            ls -lh
-          )
+          cd out
+          shasum -a 256 OsjaVPN-ios-unsigned.ipa > checksums-ios-sha256.txt
+          ls -lh
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
@@ -275,12 +207,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          FILES=()
-          while IFS= read -r -d '' f; do
-            FILES+=("$f")
-          done < <(find artifacts -type f -print0)
-
-          gh release create "${{ github.ref_name }}" "${FILES[@]}" \
+          gh release create "${{ github.ref_name }}" artifacts/* \
             --title "OsjaVPN ${{ github.ref_name }}" \
             --generate-notes
