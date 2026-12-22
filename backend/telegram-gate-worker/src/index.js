@@ -152,6 +152,9 @@ async function saveNonceEntry(env, nonce, entry) {
 }
 
 async function issueSession(env, user) {
+  if (!env.SESSION_SECRET) {
+    throw new Error('MISSING_SESSION_SECRET');
+  }
   return signToken(
     {
       uid: Number(user.id),
@@ -225,8 +228,10 @@ async function handleWebhook(request, env) {
   const from = message.from;
   if (!from?.id) return jsonResponse({ ok: true });
 
-  const payloadArg = text.length > 6 ? text.slice(7).trim() : '';
-  const match = payloadArg.match(/^osja_([A-Za-z0-9_-]+)$/);
+  // ចាប់ osja_<nonce> ឱ្យបានទោះមាន @botname ឬដកឃ្លាលើសក៏ដោយ
+  const startMatch = text.match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+(.+))?$/s);
+  const payloadArg = startMatch?.[1]?.trim() || '';
+  const match = payloadArg.match(/^osja_([A-Za-z0-9_-]+)/);
   const nonce = match ? match[1] : null;
   const groupUrl = env.TELEGRAM_GROUP_URL || 'https://t.me/';
 
@@ -245,6 +250,7 @@ async function handleWebhook(request, env) {
 
   await setCachedMembership(env, from.id, isMember);
 
+  let nonceSaved = false;
   if (nonce) {
     const entry = await loadNonceEntry(env, nonce);
     if (entry) {
@@ -253,14 +259,21 @@ async function handleWebhook(request, env) {
       entry.lastChecked = Date.now();
       entry.token = null;
       await saveNonceEntry(env, nonce, entry);
+      nonceSaved = true;
     }
   }
 
   try {
     if (isMember) {
+      const note = !nonce
+        ? '\n\n⚠️ មិនមានកូដភ្ជាប់ App (osja_...) ទេ។ សូមចុច "បើក Bot ផ្ទៀងផ្ទាត់" ចេញពីកម្មវិធី OsjaVPN ផ្ទាល់ រួចចុច START។'
+        : !nonceSaved
+        ? '\n\n⚠️ កូដ Session ផុតកំណត់ ឬរកមិនឃើញក្នុង Server។ សូមត្រឡប់ទៅ App ចុច "បើក Bot ផ្ទៀងផ្ទាត់" ម្ដងទៀត។'
+        : '\n\nសូមត្រលប់ទៅកម្មវិធី OsjaVPN វាបើកដំណើរការដោយស្វ័យប្រវត្តិ។ បើមិនទាន់បើក សូមចុច "ពិនិត្យឡើងវិញឥឡូវនេះ"។';
+
       await tgCall(env, 'sendMessage', {
         chat_id: from.id,
-        text: '✅ សូមអបអរ! អ្នកបានចូលគ្រុប OsjaVPN រួចរាល់។\n\nសូមត្រលប់ទៅកម្មវិធី OsjaVPN វាបើកដំណើរការដោយស្វ័យប្រវត្តិ។ បើមិនទាន់បើក សូមចុច "ពិនិត្យឡើងវិញឥឡូវនេះ"។',
+        text: `✅ សូមអបអរ! អ្នកបានចូលគ្រុប OsjaVPN រួចរាល់។${note}`,
       });
     } else {
       await tgCall(env, 'sendMessage', {
@@ -299,6 +312,7 @@ export default {
             hasBotToken: !!env.TELEGRAM_BOT_TOKEN,
             hasWebhookSecret: !!env.WEBHOOK_SECRET,
             hasGroupId: !!env.TELEGRAM_GROUP_ID,
+            hasSessionSecret: !!env.SESSION_SECRET,
           },
           200,
           true
