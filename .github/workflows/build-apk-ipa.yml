@@ -85,6 +85,9 @@ jobs:
           APP_VERSION: ${{ github.ref_name }}
         run: |
           ARGS=()
+          API_URL="$(printf '%s' "$API_URL" | tr -d '\r\n' | xargs)"
+          GROUP_URL="$(printf '%s' "$GROUP_URL" | tr -d '\r\n' | xargs)"
+          SERVERS_URL="$(printf '%s' "$SERVERS_URL" | tr -d '\r\n' | xargs)"
           if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
           if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
           if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
@@ -150,6 +153,9 @@ jobs:
           SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
         run: |
           ARGS=()
+          API_URL="$(printf '%s' "$API_URL" | tr -d '\r\n' | xargs)"
+          GROUP_URL="$(printf '%s' "$GROUP_URL" | tr -d '\r\n' | xargs)"
+          SERVERS_URL="$(printf '%s' "$SERVERS_URL" | tr -d '\r\n' | xargs)"
           if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
           if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
           if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
