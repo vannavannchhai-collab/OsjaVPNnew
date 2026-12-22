@@ -121,8 +121,8 @@ jobs:
 
   ios:
     name: Build iOS IPA (with Packet Tunnel)
-    runs-on: macos-15
-    timeout-minutes: 50
+    runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
