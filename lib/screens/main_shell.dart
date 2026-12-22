@@ -91,6 +91,14 @@ class _MainShellState extends State<MainShell> {
         text = s.invalidConfig;
         bg = const Color(0xFF7A2438);
         break;
+      case 'vless_only_android':
+        text = s.vlessOnlyAndroid;
+        bg = const Color(0xFF7A2438);
+        break;
+      case 'vless_permission_denied':
+        text = s.vlessPermissionDenied;
+        bg = const Color(0xFF7A2438);
+        break;
       case 'connect_timeout':
         text = s.km ? 'ផុតពេលកំណត់ក្នុងការភ្ជាប់ VPN។' : 'Connection timed out.';
         bg = const Color(0xFF7A2438);
