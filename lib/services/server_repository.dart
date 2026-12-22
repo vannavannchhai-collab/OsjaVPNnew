@@ -13,7 +13,7 @@ class ServerRepository {
   Future<List<VpnServer>> loadBundled() async {
     try {
       final raw = await rootBundle.loadString('assets/servers.json');
-      return parseServerList(jsonDecode(raw));
+      return parseRemoteContent(raw);
     } catch (_) {
       return [];
     }
@@ -43,6 +43,65 @@ class ServerRepository {
     return result;
   }
 
+  List<VpnServer> parseTextList(String rawText) {
+    final lines = rawText
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty && !l.startsWith('#'))
+        .toList();
+
+    final result = <VpnServer>[];
+    final wgBuffer = <String>[];
+
+    void flushWg() {
+      if (wgBuffer.isEmpty) return;
+      final block = wgBuffer.join('\n').trim();
+      wgBuffer.clear();
+      if (VpnServer.isValidWgQuick(block)) {
+        result.add(
+          VpnServer.fromWgConfig(
+            block,
+            overrideId: 'gh-wg-${block.hashCode.abs()}',
+            custom: false,
+          ),
+        );
+      }
+    }
+
+    for (final line in lines) {
+      if (VpnServer.isValidVless(line)) {
+        flushWg();
+        result.add(
+          VpnServer.fromVlessUri(
+            line,
+            overrideId: 'gh-vless-${line.hashCode.abs()}',
+            custom: false,
+          ),
+        );
+        continue;
+      }
+
+      if (line.toLowerCase().startsWith('[interface]') && wgBuffer.isNotEmpty) {
+        flushWg();
+      }
+      wgBuffer.add(line);
+    }
+    flushWg();
+
+    return result;
+  }
+
+  List<VpnServer> parseRemoteContent(String body) {
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(trimmed);
+      final parsed = parseServerList(decoded);
+      if (parsed.isNotEmpty) return parsed;
+    } catch (_) {}
+    return parseTextList(trimmed);
+  }
+
   Future<List<VpnServer>> loadRemote(String url) async {
     final clean = url.trim();
     if (clean.isEmpty) return [];
@@ -52,6 +111,7 @@ class ServerRepository {
     if (resp.statusCode != 200) {
       throw Exception('Remote server list HTTP ${resp.statusCode}');
     }
-    return parseServerList(jsonDecode(utf8.decode(resp.bodyBytes)));
+    final body = utf8.decode(resp.bodyBytes);
+    return parseRemoteContent(body);
   }
 }
