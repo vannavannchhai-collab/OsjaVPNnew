@@ -151,10 +151,15 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
-      - name: Install CocoaPods
+      - name: Install CocoaPods (if Podfile exists)
         run: |
-          cd ios
-          pod install --repo-update
+          set -euo pipefail
+          if [ -f "ios/Podfile" ]; then
+            cd ios
+            pod install --repo-update
+          else
+            echo "No ios/Podfile found — skipping pod install."
+          fi
 
       - name: Build iOS framework/app (no codesign)
         env:
@@ -195,8 +200,18 @@ jobs:
           fi
 
           mkdir -p build/ios/archive
+
+          if [ -d "ios/Runner.xcworkspace" ]; then
+            CONTAINER_ARGS=(-workspace ios/Runner.xcworkspace)
+          elif [ -d "ios/Runner.xcodeproj" ]; then
+            CONTAINER_ARGS=(-project ios/Runner.xcodeproj)
+          else
+            echo "::error::Neither ios/Runner.xcworkspace nor ios/Runner.xcodeproj was found."
+            exit 1
+          fi
+
           xcodebuild archive \
-            -workspace ios/Runner.xcworkspace \
+            "${CONTAINER_ARGS[@]}" \
             -scheme Runner \
             -configuration Release \
             -sdk iphoneos \
