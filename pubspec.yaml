@@ -1,0 +1,47 @@
+name: osja_vpn
+description: "OsjaVPN - Fast WireGuard VPN with Telegram group membership gate."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  provider: ^6.1.6
+  http: ^1.7.0
+  url_launcher: ^6.3.3
+  audioplayers: ^6.8.1
+  flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.5.6
+  file_picker: ^13.6.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/servers.json
+    - assets/logo.png
+    - assets/sounds/login_chime.wav
+    - assets/sounds/connect.wav
+    - assets/sounds/disconnect.wav
+
+  fonts:
+    - family: NotoSansKhmer
+      fonts:
+        - asset: assets/fonts/NotoSansKhmer-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansKhmer-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/NotoSansKhmer-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSansKhmer-Bold.ttf
+          weight: 700
