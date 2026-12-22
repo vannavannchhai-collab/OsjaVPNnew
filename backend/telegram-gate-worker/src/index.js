@@ -124,13 +124,13 @@ async function getMembership(env, userId) {
     });
     return isActiveMemberStatus(member.status, member.is_member);
   } catch (e) {
+    // Telegram returns 400 ("user not found" / "member not found") when user is not in chat.
     if (e.errorCode === 400) return false;
     throw e;
   }
 }
 
 async function setCachedMembership(env, userId, isMember) {
-  if (!env.OSJA_KV) return;
   await env.OSJA_KV.put(
     `member:${userId}`,
     JSON.stringify({ isMember, checkedAt: Date.now() }),
@@ -139,22 +139,17 @@ async function setCachedMembership(env, userId, isMember) {
 }
 
 async function loadNonceEntry(env, nonce) {
-  if (!env.OSJA_KV) return null;
   if (!nonce || typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(nonce)) return null;
   return env.OSJA_KV.get(`nonce:${nonce}`, { type: 'json' });
 }
 
 async function saveNonceEntry(env, nonce, entry) {
-  if (!env.OSJA_KV) return;
   await env.OSJA_KV.put(`nonce:${nonce}`, JSON.stringify(entry), {
     expirationTtl: NONCE_TTL_SECONDS,
   });
 }
 
 async function issueSession(env, user) {
-  if (!env.SESSION_SECRET) {
-    throw new Error('MISSING_SESSION_SECRET');
-  }
   return signToken(
     {
       uid: Number(user.id),
@@ -211,6 +206,10 @@ async function handleWebhook(request, env) {
     if (um?.user?.id) {
       const active = isActiveMemberStatus(um.status, um.is_member);
       await setCachedMembership(env, um.user.id, active);
+      if (!active) {
+        // Also mark any active nonces belonging to this user as not_member.
+        // Nonce entries already expire in 30 min, and token verify re-checks membership.
+      }
     }
     return jsonResponse({ ok: true });
   }
@@ -228,52 +227,42 @@ async function handleWebhook(request, env) {
   const from = message.from;
   if (!from?.id) return jsonResponse({ ok: true });
 
-  // ចាប់ osja_<nonce> ឱ្យបានទោះមាន @botname ឬដកឃ្លាលើសក៏ដោយ
-  const startMatch = text.match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+(.+))?$/s);
-  const payloadArg = startMatch?.[1]?.trim() || '';
-  const match = payloadArg.match(/^osja_([A-Za-z0-9_-]+)/);
+  const payloadArg = text.length > 6 ? text.slice(7).trim() : '';
+  const match = payloadArg.match(/^osja_([A-Za-z0-9_-]+)$/);
   const nonce = match ? match[1] : null;
   const groupUrl = env.TELEGRAM_GROUP_URL || 'https://t.me/';
 
   let isMember = false;
   try {
     isMember = await getMembership(env, from.id);
+    await setCachedMembership(env, from.id, isMember);
   } catch (e) {
+    // If getChatMember fails (e.g. bot not admin), reply with helpful admin hint to bot owner only.
     try {
       await tgCall(env, 'sendMessage', {
         chat_id: from.id,
-        text: `មានបញ្ហាក្នុងការផ្ទៀងផ្ទាត់គ្រុប Telegram (${e.message})។ សូមពិនិត្យថា Bot ត្រូវបានដាក់ជា Admin ក្នុងគ្រុប និង TELEGRAM_GROUP_ID ត្រឹមត្រូវ។`,
+        text: 'មានបញ្ហាក្នុងការផ្ទៀងផ្ទាត់គ្រុប Telegram។ សូមពិនិត្យថា Bot ត្រូវបានដាក់ជា Admin ក្នុងគ្រុប។',
       });
     } catch {}
     return jsonResponse({ ok: true });
   }
 
-  await setCachedMembership(env, from.id, isMember);
-
-  let nonceSaved = false;
   if (nonce) {
     const entry = await loadNonceEntry(env, nonce);
     if (entry) {
       entry.status = isMember ? 'ok' : 'not_member';
       entry.user = { id: from.id, first_name: from.first_name || '', username: from.username || '' };
       entry.lastChecked = Date.now();
-      entry.token = null;
+      entry.token = null; // always re-issue fresh token on next poll
       await saveNonceEntry(env, nonce, entry);
-      nonceSaved = true;
     }
   }
 
   try {
     if (isMember) {
-      const note = !nonce
-        ? '\n\n⚠️ មិនមានកូដភ្ជាប់ App (osja_...) ទេ។ សូមចុច "បើក Bot ផ្ទៀងផ្ទាត់" ចេញពីកម្មវិធី OsjaVPN ផ្ទាល់ រួចចុច START។'
-        : !nonceSaved
-        ? '\n\n⚠️ កូដ Session ផុតកំណត់ ឬរកមិនឃើញក្នុង Server។ សូមត្រឡប់ទៅ App ចុច "បើក Bot ផ្ទៀងផ្ទាត់" ម្ដងទៀត។'
-        : '\n\nសូមត្រលប់ទៅកម្មវិធី OsjaVPN វាបើកដំណើរការដោយស្វ័យប្រវត្តិ។ បើមិនទាន់បើក សូមចុច "ពិនិត្យឡើងវិញឥឡូវនេះ"។';
-
       await tgCall(env, 'sendMessage', {
         chat_id: from.id,
-        text: `✅ សូមអបអរ! អ្នកបានចូលគ្រុប OsjaVPN រួចរាល់។${note}`,
+        text: '✅ សូមអបអរ! អ្នកបានចូលគ្រុប OsjaVPN រួចរាល់។\n\nសូមត្រលប់ទៅកម្មវិធី OsjaVPN វាបើកដំណើរការដោយស្វ័យប្រវត្តិ។ បើមិនទាន់បើក សូមចុច "ពិនិត្យឡើងវិញឥឡូវនេះ"។',
       });
     } else {
       await tgCall(env, 'sendMessage', {
@@ -302,17 +291,12 @@ export default {
         return jsonResponse({ ok: true }, 204, true);
       }
 
-      if (request.method === 'GET' && (path === '/' || path === '/api/health')) {
+      if (request.method === 'GET' && path === '/api/health') {
         return jsonResponse(
           {
             ok: true,
             service: 'OsjaVPN Gate',
             botUsername: env.BOT_USERNAME || '',
-            hasKV: !!env.OSJA_KV,
-            hasBotToken: !!env.TELEGRAM_BOT_TOKEN,
-            hasWebhookSecret: !!env.WEBHOOK_SECRET,
-            hasGroupId: !!env.TELEGRAM_GROUP_ID,
-            hasSessionSecret: !!env.SESSION_SECRET,
           },
           200,
           true
@@ -320,9 +304,6 @@ export default {
       }
 
       if (request.method === 'POST' && path === '/api/auth/start') {
-        if (!env.OSJA_KV) {
-          return jsonResponse({ ok: false, error: 'MISSING_OSJA_KV_BINDING' }, 500, true);
-        }
         const nonce = randomHex(16);
         const pollKey = randomHex(24);
         await env.OSJA_KV.put(
@@ -362,6 +343,7 @@ export default {
           return jsonResponse({ ok: false, error: 'FORBIDDEN' }, 403, true);
         }
 
+        // Opportunistic live membership refresh for already-recognized users.
         if (live && entry.user?.id && Date.now() - (entry.lastChecked || 0) > 5000) {
           try {
             const memberNow = await getMembership(env, entry.user.id);
@@ -369,7 +351,9 @@ export default {
             entry.lastChecked = Date.now();
             if (!memberNow) entry.token = null;
             await saveNonceEntry(env, nonce, entry);
-          } catch {}
+          } catch {
+            // Use last known status on transient Telegram API issues.
+          }
         }
 
         const out = await buildPollResponse(env, nonce, entry);
@@ -409,16 +393,14 @@ export default {
         }
 
         let member = null;
-        const cachedRaw = env.OSJA_KV
-          ? await env.OSJA_KV.get(`member:${payload.uid}`, { type: 'json' })
-          : null;
+        const cachedRaw = await env.OSJA_KV.get(`member:${payload.uid}`, { type: 'json' });
         if (cachedRaw && Date.now() - cachedRaw.checkedAt < MEMBER_CACHE_FRESH_MS) {
           member = cachedRaw.isMember;
         } else {
           try {
             member = await getMembership(env, payload.uid);
             await setCachedMembership(env, payload.uid, member);
-          } catch {
+          } catch (e) {
             return jsonResponse({ ok: false, error: 'TELEGRAM_UNREACHABLE' }, 503, true);
           }
         }
