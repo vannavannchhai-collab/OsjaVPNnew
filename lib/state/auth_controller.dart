@@ -290,6 +290,12 @@ class AuthController extends ChangeNotifier {
           pollKey: start.pollKey,
         );
         await _handlePollResult(result);
+        if (result.status == AuthPollStatus.pending) {
+          final shortNonce = start.nonce.length >= 6
+              ? start.nonce.substring(0, 6)
+              : start.nonce;
+          _errorText = 'STATUS: pending (nonce: $shortNonce...)';
+        }
         if (result.status == AuthPollStatus.expired) {
           // Nonce expired: obtain a fresh one immediately for the next bot tap.
           await _prepareNonce(silent: true);
