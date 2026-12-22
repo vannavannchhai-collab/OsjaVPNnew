@@ -91,11 +91,7 @@ class AuthController extends ChangeNotifier {
         final session = await authService.verifyToken(getBaseUrl(), token);
         _lastTokenVerify = DateTime.now();
         if (session != null) {
-          try {
-            await storage.writeToken(session.token);
-          } catch (e) {
-            debugPrint('Storage write failed: $e');
-          }
+          await storage.writeToken(session.token);
           _user = session.user;
           _enterUnlocked(playSound: true);
           return;
@@ -174,11 +170,7 @@ class AuthController extends ChangeNotifier {
     switch (result.status) {
       case AuthPollStatus.ok:
         if (result.session != null) {
-          try {
-            await storage.writeToken(result.session!.token);
-          } catch (e) {
-            debugPrint('Storage write failed: $e');
-          }
+          await storage.writeToken(result.session!.token);
           _user = result.session!.user;
           _lastTokenVerify = DateTime.now();
           _enterUnlocked(playSound: true);
@@ -290,19 +282,13 @@ class AuthController extends ChangeNotifier {
           pollKey: start.pollKey,
         );
         await _handlePollResult(result);
-        if (result.status == AuthPollStatus.pending) {
-          final shortNonce = start.nonce.length >= 6
-              ? start.nonce.substring(0, 6)
-              : start.nonce;
-          _errorText = 'STATUS: pending (nonce: $shortNonce...)';
-        }
         if (result.status == AuthPollStatus.expired) {
           // Nonce expired: obtain a fresh one immediately for the next bot tap.
           await _prepareNonce(silent: true);
         }
       }
-    } catch (e) {
-      _errorText = e.toString();
+    } catch (_) {
+      _errorText = 'NETWORK';
     } finally {
       _busy = false;
       _safeNotify();
@@ -335,11 +321,7 @@ class AuthController extends ChangeNotifier {
           _safeNotify();
           unawaited(_prepareNonce(silent: true));
         } else {
-          try {
-            await storage.writeToken(session.token);
-          } catch (e) {
-            debugPrint('Storage write failed: $e');
-          }
+          await storage.writeToken(session.token);
         }
       } catch (_) {
         // Keep unlocked during temporary connectivity loss.
