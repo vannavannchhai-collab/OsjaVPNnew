@@ -182,21 +182,10 @@ class HomeScreen extends StatelessWidget {
                     onTap: () => vpn.pingAllServers(),
                   ),
                   _ShortcutTile(
-                    icon: Icons.file_upload_outlined,
+                    icon: Icons.content_paste_rounded,
                     color: AppColors.amber,
-                    title: s.importConfig,
-                    onTap: () async {
-                      final res = await vpn.pickAndImportFile();
-                      if (!context.mounted) return;
-                      final text = switch (res) {
-                        'ok' => s.importSuccess,
-                        'cancelled' => null,
-                        _ => s.invalidConfig,
-                      };
-                      if (text != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-                      }
-                    },
+                    title: s.pasteVlessBtn,
+                    onTap: () => showPasteLinkDialog(context),
                   ),
                   _ShortcutTile(
                     icon: Icons.public_rounded,
@@ -342,7 +331,9 @@ class _ServerQuickCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          sv.custom ? sv.city : '${sv.city} • ${sv.host}:${sv.port}',
+                          sv.isVless
+                              ? '${s.vlessBadge} • ${sv.host}:${sv.port}'
+                              : (sv.custom ? sv.city : '${sv.city} • ${sv.host}:${sv.port}'),
                           style: const TextStyle(fontSize: 11, color: AppColors.textMutedDark),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
