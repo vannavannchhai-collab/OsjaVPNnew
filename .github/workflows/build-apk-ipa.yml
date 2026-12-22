@@ -1,0 +1,212 @@
+name: OsjaVPN Build (APK & IPA)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.4"
+  JAVA_VERSION: "17"
+  IOS_BUNDLE_ID: "com.osjavpn.app"
+
+jobs:
+  android:
+    name: Build Android APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Configure release keystore (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Release signing secrets detected — signing release APKs."
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+            cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release-keystore.jks
+          EOF
+          else
+            echo "No keystore secrets provided — using debug signing so APKs are directly installable."
+          fi
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build universal and split-per-ABI APKs
+        env:
+          API_URL: ${{ vars.OSJA_API_BASE_URL }}
+          GROUP_URL: ${{ vars.TELEGRAM_GROUP_URL }}
+          SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
+          APP_VERSION: ${{ github.ref_name }}
+        run: |
+          ARGS=()
+          if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
+          if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
+          if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
+
+          VERSION_TAG="${{ github.ref_name }}"
+          if [[ "$VERSION_TAG" != v* ]]; then VERSION_TAG="build-${GITHUB_RUN_NUMBER}"; fi
+
+          flutter build apk --release "${ARGS[@]}"
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-release.apk "out/OsjaVPN-${VERSION_TAG}-universal.apk"
+
+          flutter build apk --release --split-per-abi "${ARGS[@]}"
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            SRC="build/app/outputs/flutter-apk/app-${ABI}-release.apk"
+            if [ -f "$SRC" ]; then
+              cp "$SRC" "out/OsjaVPN-${VERSION_TAG}-${ABI}.apk"
+            fi
+          done
+
+          cd out
+          sha256sum *.apk > checksums-sha256.txt
+          ls -lh
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OsjaVPN-Android-APKs
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+  ios:
+    name: Build iOS IPA (with Packet Tunnel)
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Set up Go (for WireGuard wireguard-go bridge)
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Configure PacketTunnel target in Xcode project
+        run: python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build unsigned iOS xcarchive
+        env:
+          API_URL: ${{ vars.OSJA_API_BASE_URL }}
+          GROUP_URL: ${{ vars.TELEGRAM_GROUP_URL }}
+          SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
+        run: |
+          ARGS=()
+          if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
+          if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
+          if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
+
+          # Note: flutter build ipa --no-codesign builds Runner.xcarchive and skips IPA export.
+          flutter build ipa --no-codesign --release "${ARGS[@]}"
+
+      - name: Package unsigned IPA and verify extension embedded
+        run: |
+          ARCHIVE_APP="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          if [ ! -d "$ARCHIVE_APP" ]; then
+            echo "::error::Runner.app not found inside archive"
+            ls -la build/ios/archive || true
+            exit 1
+          fi
+          if [ ! -d "$ARCHIVE_APP/PlugIns/PacketTunnel.appex" ]; then
+            echo "::error::PacketTunnel.appex is missing from Runner.app/PlugIns"
+            ls -la "$ARCHIVE_APP" || true
+            exit 1
+          fi
+
+          rm -rf /tmp/osja_payload
+          mkdir -p /tmp/osja_payload/Payload out
+          cp -R "$ARCHIVE_APP" /tmp/osja_payload/Payload/Runner.app
+          (cd /tmp/osja_payload && zip -qry "$GITHUB_WORKSPACE/out/OsjaVPN-ios-unsigned.ipa" Payload)
+          rm -rf /tmp/osja_payload
+
+          cd out
+          shasum -a 256 OsjaVPN-ios-unsigned.ipa > checksums-ios-sha256.txt
+          ls -lh
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OsjaVPN-iOS-IPA
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release on tag
+    needs:
+      - android
+      - ios
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" artifacts/* \
+            --title "OsjaVPN ${{ github.ref_name }}" \
+            --generate-notes
