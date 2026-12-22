@@ -91,7 +91,11 @@ class AuthController extends ChangeNotifier {
         final session = await authService.verifyToken(getBaseUrl(), token);
         _lastTokenVerify = DateTime.now();
         if (session != null) {
-          await storage.writeToken(session.token);
+          try {
+            await storage.writeToken(session.token);
+          } catch (e) {
+            debugPrint('Storage write failed: $e');
+          }
           _user = session.user;
           _enterUnlocked(playSound: true);
           return;
@@ -170,7 +174,11 @@ class AuthController extends ChangeNotifier {
     switch (result.status) {
       case AuthPollStatus.ok:
         if (result.session != null) {
-          await storage.writeToken(result.session!.token);
+          try {
+            await storage.writeToken(result.session!.token);
+          } catch (e) {
+            debugPrint('Storage write failed: $e');
+          }
           _user = result.session!.user;
           _lastTokenVerify = DateTime.now();
           _enterUnlocked(playSound: true);
@@ -287,8 +295,8 @@ class AuthController extends ChangeNotifier {
           await _prepareNonce(silent: true);
         }
       }
-    } catch (_) {
-      _errorText = 'NETWORK';
+    } catch (e) {
+      _errorText = e.toString();
     } finally {
       _busy = false;
       _safeNotify();
@@ -321,7 +329,11 @@ class AuthController extends ChangeNotifier {
           _safeNotify();
           unawaited(_prepareNonce(silent: true));
         } else {
-          await storage.writeToken(session.token);
+          try {
+            await storage.writeToken(session.token);
+          } catch (e) {
+            debugPrint('Storage write failed: $e');
+          }
         }
       } catch (_) {
         // Keep unlocked during temporary connectivity loss.
