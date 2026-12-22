@@ -188,7 +188,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         contentPadding: EdgeInsets.zero,
                         leading: Image.asset('assets/logo.png', width: 40, height: 40),
                         title: const Text('OsjaVPN', style: TextStyle(fontWeight: FontWeight.w800)),
-                        subtitle: const Text('Version 1.0.0 • WireGuard (wireguard-go)', style: TextStyle(fontSize: 11.5, color: AppColors.textMutedDark)),
+                        subtitle: const Text('Version 1.0.0 • VLESS (Xray) + WireGuard', style: TextStyle(fontSize: 11.5, color: AppColors.textMutedDark)),
                       ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
