@@ -102,6 +102,34 @@ class S {
   String get invalidConfig => km
       ? 'Config មិនគ្រប់គ្រាន់។ ត្រូវមាន [Interface] (PrivateKey, Address) និង [Peer] (PublicKey, Endpoint)។'
       : 'Invalid config. Needs [Interface] (PrivateKey, Address) and [Peer] (PublicKey, Endpoint).';
+
+  // VLESS paste-link import
+  String get pasteVlessBtn => km ? 'ផ្ទុំតំណ VLESS' : 'Paste VLESS Link';
+  String get pasteVlessTitle => km ? 'ដាក់ម៉ាស៊ីនបម្រើតាមតំណ VLESS' : 'Add Server by VLESS Link';
+  String get pasteVlessHint => km
+      ? 'ផ្ទុំតំណ vless://... (អាចដាក់ច្រើនតំណម្ដង ម្ដងមួយជួរ) ឬ Config របស់ WireGuard'
+      : 'Paste vless://... link(s), one per line, or a WireGuard config';
+  String get vlessInvalid => km
+      ? 'តំណ VLESS មិនត្រឹមត្រូវ។ ទម្រង់ត្រូវមាន ៖ vless://UUID@អាសយដ្ឋាន:លេខPort'
+      : 'Invalid VLESS link. Expected format: vless://uuid@host:port';
+  String get vlessBadge => 'VLESS';
+  String get vlessOnlyAndroid => km
+      ? 'VLESS ដំណើរការតែលើ Android ប៉ុណ្ណោះ។ លើ iOS សូមប្រើ WireGuard .conf ជំនួស។'
+      : 'VLESS runs on Android only. On iOS, use a WireGuard .conf instead.';
+  String get vlessPermissionDenied => km
+      ? 'សិទ្ធិ VPN ត្រូវបានបដិសេធ។ សូមព្យាយាមម្ដងទៀត ហើយចុចអនុញ្ញាត។'
+      : 'VPN permission was denied. Please try again and allow access.';
+  String vlessDetected(int n) => km ? 'រកឃើញតំណ VLESS ចំនួន $n' : '$n VLESS link(s) detected';
+  String vlessImportedMsg(int n) => km ? 'បានដាក់តំណ VLESS ចំនួន $n ដោយជោគជ័យ' : '$n VLESS link(s) added';
+  String get emptyServersTitle => km ? 'មិនទាន់មានម៉ាស៊ីនបម្រើទេ' : 'No servers yet';
+  String get emptyServersBody => km
+      ? 'ម៉ាស៊ីនបម្រើគំរូត្រូវបានដកចេញហើយ។ ផ្ទុំតំណ VLESS (vless://...) ពីអ្នកផ្ដល់សេវាកម្ម VPN របស់អ្នក ដើម្បីដាក់ម៉ាស៊ីនបម្រើពិត។'
+      : 'The built-in sample servers were removed. Paste a VLESS link (vless://...) from your VPN provider to add a real server.';
+  String get emptyServersCta => km ? 'ផ្ទុំតំណ VLESS ឥឡូវនេះ' : 'Paste VLESS Link Now';
+  String get configEditorTitleVless => km ? 'កែសម្រួលតំណ VLESS' : 'Edit VLESS Link';
+  String get configTextHintVless => km
+      ? 'ផ្ទុំតំណ vless://UUID@អាសយដ្ឋាន:លេខPort?...'
+      : 'Paste the vless://uuid@host:port?... link';
   String get connectedMsg => km ? 'ភ្ជាប់ VPN បានជោគជ័យ!' : 'VPN connected!';
   String get disconnectedMsg => km ? 'បានផ្ដាច់ VPN ហើយ' : 'VPN disconnected';
   String get importSuccess => km ? 'ដាក់ Config បានជោគជ័យ' : 'Config imported successfully';
