@@ -1,273 +1,172 @@
-import 'dart:async';
-import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../core/theme.dart';
-import '../models/vpn_server.dart';
-import '../state/settings_controller.dart';
-import '../state/vpn_controller.dart';
+class VlessEntry {
+  final String name;
+  final String uri;
+  final String host;
+  final int port;
+  final String uuid;
 
-/// Opens the WireGuard config editor dialog for either importing a new profile
-/// or overriding an existing server config.
-Future<bool> showConfigEditorDialog(
-  BuildContext context, {
-  VpnServer? existing,
-  String? initialLabel,
-}) async {
-  final s = Provider.of<SettingsController>(context, listen: false).s;
-  final vpn = Provider.of<VpnController>(context, listen: false);
-  final configCtrl = TextEditingController(text: existing?.config ?? '');
-  final labelCtrl = TextEditingController(text: initialLabel ?? existing?.country ?? '');
+  const VlessEntry({
+    required this.name,
+    required this.uri,
+    required this.host,
+    required this.port,
+    required this.uuid,
+  });
 
-  final result = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) {
-      return StatefulBuilder(
-        builder: (context, setState) {
-          return AlertDialog(
-            title: Text(s.configEditorTitle),
-            content: SizedBox(
-              width: 520,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: labelCtrl,
-                      decoration: InputDecoration(labelText: s.configNameLabel),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: configCtrl,
-                      maxLines: 12,
-                      minLines: 8,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
-                      decoration: InputDecoration(
-                        hintText: s.configTextHint,
-                        alignLabelWithHint: true,
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    if (!VpnServer.isValidWgQuick(configCtrl.text) && configCtrl.text.trim().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          s.invalidConfig,
-                          style: const TextStyle(color: AppColors.coral, fontSize: 12),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(s.cancel)),
-              FilledButton(
-                onPressed: () {
-                  bool ok;
-                  if (existing == null) {
-                    ok = vpn.importConfigText(configCtrl.text, label: labelCtrl.text.trim());
-                  } else {
-                    ok = vpn.updateServerConfig(existing, configCtrl.text, newLabel: labelCtrl.text.trim());
-                  }
-                  if (ok) {
-                    Navigator.pop(dialogContext, true);
-                  } else {
-                    setState(() {});
-                    ScaffoldMessenger.of(dialogContext).showSnackBar(
-                      SnackBar(content: Text(s.invalidConfig)),
-                    );
-                  }
-                },
-                child: Text(s.save),
-              ),
-            ],
-          );
-        },
-      );
-    },
-  );
-  configCtrl.dispose();
-  labelCtrl.dispose();
-  return result ?? false;
-}
+  static VlessEntry? parse(String rawInput, {String? customName}) {
+    final raw = rawInput.trim();
+    if (!raw.startsWith('vless://')) return null;
 
-/// Shows real download speed test dialog with live Mbps values.
-Future<void> showSpeedTestDialog(BuildContext context) async {
-  await showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) {
-      return Consumer<VpnController>(
-        builder: (context, v, _) {
-          final s = Provider.of<SettingsController>(context).s;
-          final shownMbps = v.isSpeedTesting ? v.currentSpeedMbps : (v.lastSpeedTest?.averageMbps ?? v.currentSpeedMbps);
-          return AlertDialog(
-            title: Row(
-              children: [
-                const Icon(Icons.speed_rounded, color: AppColors.mint),
-                const SizedBox(width: 8),
-                Expanded(child: Text(s.speedTestTitle)),
-              ],
-            ),
-            content: SizedBox(
-              width: 380,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 8),
-                  Text(
-                    shownMbps.toStringAsFixed(1),
-                    style: TextStyle(
-                      fontSize: 52,
-                      fontWeight: FontWeight.w800,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    textScaler: const TextScaler.linear(1.0),
-                  ),
-                  const Text('Mbps', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 14),
-                  if (v.isSpeedTesting)
-                    LinearProgressIndicator(
-                      value: (v.currentSpeedMbps / (v.peakSpeedMbps * 1.25 + 1)).clamp(0.05, 1.0),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '${s.peakSpeed}: ${v.peakSpeedMbps.toStringAsFixed(1)} Mbps',
-                    style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(s.speedTestDesc, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
-                ],
-              ),
-            ),
-            actions: [
-              if (v.isSpeedTesting)
-                OutlinedButton(
-                  onPressed: () => v.cancelSpeedTest(),
-                  child: Text(s.stopSpeedTest),
-                )
-              else
-                TextButton(
-                  onPressed: () {
-                    v.cancelSpeedTest();
-                    Navigator.pop(dialogContext);
-                  },
-                  child: Text(s.close),
-                ),
-              if (!v.isSpeedTesting)
-                FilledButton.icon(
-                  onPressed: () => v.runSpeedTest(),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(s.startSpeedTest),
-                ),
-            ],
-          );
-        },
-      );
-    },
-  );
-}
-
-Future<void> showPublicIpDialog(BuildContext context) async {
-  final vpn = Provider.of<VpnController>(context, listen: false);
-  final s = Provider.of<SettingsController>(context, listen: false).s;
-  await showDialog<void>(
-    context: context,
-    builder: (dialogContext) {
-      return Consumer<VpnController>(
-        builder: (context, v, _) {
-          return AlertDialog(
-            title: Text(s.publicIp),
-            content: SizedBox(
-              width: 360,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (v.isCheckingIp)
-                    const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())
-                  else
-                    SelectableText(
-                      v.publicIp ?? '—',
-                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.cyan),
-                    ),
-                  const SizedBox(height: 12),
-                  Text(s.publicIpDesc, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => v.checkPublicIp(),
-                child: Text(s.checkPublicIpBtn),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: Text(s.close),
-              ),
-            ],
-          );
-        },
-      );
-    },
-  );
-  if (!vpn.isCheckingIp) unawaited(vpn.checkPublicIp());
-}
-
-/// Handles connecting a server, showing a helpful prompt if it is still a sample placeholder.
-Future<void> startServerWithPlaceholderCheck(BuildContext context, VpnServer server) async {
-  final vpn = Provider.of<VpnController>(context, listen: false);
-  final s = Provider.of<SettingsController>(context, listen: false).s;
-
-  if (server.placeholder) {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.info_outline_rounded, color: AppColors.amber),
-              const SizedBox(width: 8),
-              Expanded(child: Text(s.placeholderWarningTitle)),
-            ],
-          ),
-          content: Text(s.placeholderWarningBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'cancel'),
-              child: Text(s.cancel),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'try'),
-              child: Text(s.tryAnyway),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, 'edit'),
-              child: Text(s.enterRealConfig),
-            ),
-          ],
-        );
-      },
-    );
-    if (!context.mounted) return;
-
-    if (action == 'edit') {
-      final saved = await showConfigEditorDialog(context, existing: server);
-      if (!saved) return;
-      if (!context.mounted) return;
-      final matches = vpn.servers.where((e) => e.id == server.id);
-      final updated = matches.isNotEmpty ? matches.first : server.copyWith(placeholder: false);
-      vpn.selectServer(updated);
-      await vpn.connect(server: updated);
-    } else if (action == 'try') {
-      vpn.selectServer(server);
-      await vpn.connect(server: server);
+    final parsed = Uri.tryParse(raw);
+    if (parsed == null || parsed.userInfo.isEmpty || parsed.host.isEmpty) {
+      return null;
     }
-    return;
+
+    final port = parsed.port == 0 ? 443 : parsed.port;
+    final fragmentName = parsed.fragment.isNotEmpty
+        ? Uri.decodeComponent(parsed.fragment)
+        : '${parsed.host}:$port';
+
+    final finalName = (customName != null && customName.trim().isNotEmpty)
+        ? customName.trim()
+        : fragmentName;
+
+    return VlessEntry(
+      name: finalName,
+      uri: raw,
+      host: parsed.host,
+      port: port,
+      uuid: parsed.userInfo,
+    );
+  }
+}
+
+Future<VlessEntry?> showVlessConfigDialog(
+  BuildContext context, {
+  VlessEntry? initial,
+}) {
+  return showDialog<VlessEntry>(
+    context: context,
+    builder: (_) => _VlessConfigDialog(initial: initial),
+  );
+}
+
+class _VlessConfigDialog extends StatefulWidget {
+  final VlessEntry? initial;
+  const _VlessConfigDialog({this.initial});
+
+  @override
+  State<_VlessConfigDialog> createState() => _VlessConfigDialogState();
+}
+
+class _VlessConfigDialogState extends State<_VlessConfigDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _uriCtrl;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initial?.name ?? '');
+    _uriCtrl = TextEditingController(text: widget.initial?.uri ?? '');
   }
 
-  vpn.selectServer(server);
-  await vpn.connect(server: server);
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _uriCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.textPlain);
+    final text = (data?.text ?? '').trim();
+    if (text.isEmpty) {
+      setState(() => _errorText = 'Clipboard ទទេ។ សូម Copy តំណ vless:// ជាមុន។');
+      return;
+    }
+    setState(() {
+      _uriCtrl.text = text;
+      if (_nameCtrl.text.trim().isEmpty) {
+        final preview = VlessEntry.parse(text);
+        if (preview != null) _nameCtrl.text = preview.name;
+      }
+      _errorText = null;
+    });
+  }
+
+  void _save() {
+    final entry = VlessEntry.parse(
+      _uriCtrl.text,
+      customName: _nameCtrl.text,
+    );
+    if (entry == null) {
+      setState(() {
+        _errorText =
+            'តំណមិនត្រឹមត្រូវ។ ត្រូវចាប់ផ្តើមដោយ vless://uuid@host:port';
+      });
+      return;
+    }
+    Navigator.of(context).pop(entry);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('ដាក់ / កែសម្រួល VLESS Link'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'ឈ្មោះ Profile (ជម្រើស)',
+                hintText: 'CAV 1-vless-ws',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _uriCtrl,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'VLESS URI',
+                hintText: 'vless://uuid@host:port?type=ws&security=none...#Name',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _pasteFromClipboard,
+                icon: const Icon(Icons.content_paste_rounded, size: 18),
+                label: const Text('Paste ពី Clipboard'),
+              ),
+            ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _errorText!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12.5),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('បោះបង់'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('រក្សាទុក'),
+        ),
+      ],
+    );
+  }
 }
