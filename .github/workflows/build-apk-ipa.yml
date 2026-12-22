@@ -141,7 +141,9 @@ jobs:
           cache: false
 
       - name: Configure PacketTunnel target in Xcode project
-        run: python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
+        run: |
+          python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
+          plutil -lint ios/Runner.xcodeproj/project.pbxproj
 
       - name: Get packages
         run: flutter pub get
