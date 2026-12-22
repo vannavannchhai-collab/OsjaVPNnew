@@ -87,14 +87,13 @@ class _VlessConfigDialogState extends State<_VlessConfigDialog> {
   Future<void> _pasteFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = (data?.text ?? '').trim();
+    if (!mounted) return;
     if (text.isEmpty) {
-      if (!mounted) return;
       setState(() {
         _errorText = 'Clipboard ទទេ។ សូម Copy តំណ vless:// ជាមុន។';
       });
       return;
     }
-    if (!mounted) return;
     setState(() {
       _uriCtrl.text = text;
       if (_nameCtrl.text.trim().isEmpty) {
@@ -185,20 +184,23 @@ Future<void> startServerWithPlaceholderCheck(
 }
 
 Future<void> showConfigEditorDialog(
-  BuildContext context,
-  VpnController controller, {
+  BuildContext context, [
+  VpnController? controller,
   VpnServer? server,
-}) async {
-  final initial = (server != null && server.isVless)
-      ? VlessEntry.parse(server.config, customName: server.country)
+  VpnServer? existing,
+]) async {
+  final target = existing ?? server;
+  final initial = (target != null && target.isVless)
+      ? VlessEntry.parse(target.config, customName: target.country)
       : null;
   final entry = await showVlessConfigDialog(context, initial: initial);
-  if (entry == null || !context.mounted) return;
+  if (entry == null || !context.mounted || controller == null) return;
 
-  final ok = server != null
-      ? controller.updateServerConfig(server, entry.uri, newLabel: entry.name)
+  final ok = target != null
+      ? controller.updateServerConfig(target, entry.uri, newLabel: entry.name)
       : controller.importConfigText(entry.uri, label: entry.name);
 
+  if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(
@@ -209,9 +211,10 @@ Future<void> showConfigEditorDialog(
 }
 
 Future<void> showSpeedTestDialog(
-  BuildContext context,
-  VpnController controller,
-) async {
+  BuildContext context, [
+  VpnController? controller,
+]) async {
+  if (controller == null) return;
   await controller.runSpeedTest();
   if (!context.mounted) return;
   final last = controller.lastSpeedTest;
@@ -235,9 +238,10 @@ Future<void> showSpeedTestDialog(
 }
 
 Future<void> showPublicIpDialog(
-  BuildContext context,
-  VpnController controller,
-) async {
+  BuildContext context, [
+  VpnController? controller,
+]) async {
+  if (controller == null) return;
   await controller.checkPublicIp();
   if (!context.mounted) return;
   await showDialog<void>(
