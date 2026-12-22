@@ -19,24 +19,25 @@ class ServerRepository {
     }
   }
 
+  bool _isSupportedConfig(String config) =>
+      VpnServer.isValidVless(config) || VpnServer.isValidWgQuick(config);
+
   List<VpnServer> parseServerList(dynamic decoded) {
     dynamic listNode = decoded;
     if (decoded is Map<String, dynamic> && decoded['servers'] is List) {
       listNode = decoded['servers'];
+    } else if (decoded is Map && decoded['servers'] is List) {
+      listNode = decoded['servers'];
     }
     if (listNode is! List) return [];
+
     final result = <VpnServer>[];
     for (final item in listNode) {
-      if (item is Map<String, dynamic>) {
-        final server = VpnServer.fromJson(item);
-        if (VpnServer.isValidWgQuick(server.config)) {
-          result.add(server);
-        }
-      } else if (item is Map) {
-        final server = VpnServer.fromJson(item.cast<String, dynamic>());
-        if (VpnServer.isValidWgQuick(server.config)) {
-          result.add(server);
-        }
+      if (item is! Map) continue;
+      final server = VpnServer.fromJson(item.cast<String, dynamic>());
+      if (server.placeholder) continue;
+      if (_isSupportedConfig(server.config)) {
+        result.add(server);
       }
     }
     return result;
@@ -45,7 +46,9 @@ class ServerRepository {
   Future<List<VpnServer>> loadRemote(String url) async {
     final clean = url.trim();
     if (clean.isEmpty) return [];
-    final resp = await _client.get(Uri.parse(clean)).timeout(const Duration(seconds: 10));
+    final resp = await _client
+        .get(Uri.parse(clean))
+        .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) {
       throw Exception('Remote server list HTTP ${resp.statusCode}');
     }
