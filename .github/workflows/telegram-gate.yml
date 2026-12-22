@@ -1,0 +1,42 @@
+name: Telegram Gate Backend CI
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/telegram-gate.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/telegram-gate.yml"
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy Worker to Cloudflare after tests pass (requires CLOUDFLARE_API_TOKEN secret)"
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run Worker unit tests (no npm install required)
+        run: npm test
+        working-directory: backend/telegram-gate-worker
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy == true
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: backend/telegram-gate-worker
+          command: deploy
