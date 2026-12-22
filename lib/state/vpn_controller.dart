@@ -1,705 +1,260 @@
-import 'dart:async';
-import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
+import '../controllers/vpn_controller.dart';
 import '../models/vpn_server.dart';
-import '../services/server_repository.dart';
-import '../services/sound_service.dart';
-import '../services/storage_service.dart';
-import '../services/vpn_bridge.dart';
 
-enum VpnUiState { disconnected, connecting, connected, disconnecting }
+class VlessEntry {
+  final String name;
+  final String uri;
+  final String host;
+  final int port;
+  final String uuid;
 
-class LogEntry {
-  final DateTime time;
-  final String message;
-  LogEntry(this.time, this.message);
+  const VlessEntry({
+    required this.name,
+    required this.uri,
+    required this.host,
+    required this.port,
+    required this.uuid,
+  });
 
-  String get formattedTime {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
+  static VlessEntry? parse(String rawInput, {String? customName}) {
+    final raw = rawInput.trim();
+    if (!raw.startsWith('vless://')) return null;
+
+    final parsed = Uri.tryParse(raw);
+    if (parsed == null || parsed.userInfo.isEmpty || parsed.host.isEmpty) {
+      return null;
+    }
+
+    final port = parsed.port == 0 ? 443 : parsed.port;
+    final fragmentName = parsed.fragment.isNotEmpty
+        ? Uri.decodeComponent(parsed.fragment)
+        : '${parsed.host}:$port';
+
+    final finalName = (customName != null && customName.trim().isNotEmpty)
+        ? customName.trim()
+        : fragmentName;
+
+    return VlessEntry(
+      name: finalName,
+      uri: raw,
+      host: parsed.host,
+      port: port,
+      uuid: parsed.userInfo,
+    );
   }
 }
 
-class VpnController extends ChangeNotifier {
-  static const String _remoteCacheKey = 'pref_remote_servers_cache';
+Future<VlessEntry?> showVlessConfigDialog(
+  BuildContext context, {
+  VlessEntry? initial,
+}) {
+  return showDialog<VlessEntry>(
+    context: context,
+    builder: (_) => _VlessConfigDialog(initial: initial),
+  );
+}
 
-  final VpnBridge bridge;
-  final ServerRepository repository;
-  final SoundService sound;
-  final String Function() getServersUrl;
+class _VlessConfigDialog extends StatefulWidget {
+  final VlessEntry? initial;
+  const _VlessConfigDialog({this.initial});
 
-  VpnController({
-    VpnBridge? bridge,
-    ServerRepository? repository,
-    SoundService? sound,
-    String Function()? getServersUrl,
-  })  : bridge = bridge ?? VpnBridge(),
-        repository = repository ?? ServerRepository(),
-        sound = sound ?? SoundService(enabled: false, disablePlatformAudio: true),
-        getServersUrl = getServersUrl ?? (() => '');
+  @override
+  State<_VlessConfigDialog> createState() => _VlessConfigDialogState();
+}
 
-  final List<VpnServer> _servers = [];
-  List<VpnServer> get servers => List.unmodifiable(_servers);
+class _VlessConfigDialogState extends State<_VlessConfigDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _uriCtrl;
+  String? _errorText;
 
-  VpnServer? _selectedServer;
-  VpnServer? get selectedServer => _selectedServer;
-
-  VpnUiState _state = VpnUiState.disconnected;
-  VpnUiState get state => _state;
-
-  int _rxBytes = 0;
-  int _txBytes = 0;
-  double _downBps = 0;
-  double _upBps = 0;
-  int _connectedSeconds = 0;
-  int get rxBytes => _rxBytes;
-  int get txBytes => _txBytes;
-  double get downBps => _downBps;
-  double get upBps => _upBps;
-  int get connectedSeconds => _connectedSeconds;
-
-  final Map<String, int> _pingResults = {};
-  final Set<String> _pingFailed = {};
-  final Set<String> _pingingIds = {};
-  Map<String, int> get pingResults => Map.unmodifiable(_pingResults);
-  Set<String> get pingFailed => Set.unmodifiable(_pingFailed);
-  bool get isPinging => _pingingIds.isNotEmpty;
-
-  bool _isPingingAll = false;
-  bool get isPingingAll => _isPingingAll;
-
-  bool _isSpeedTesting = false;
-  bool get isSpeedTesting => _isSpeedTesting;
-  double _speedMbps = 0;
-  double _peakMbps = 0;
-  double get currentSpeedMbps => _speedMbps;
-  double get peakSpeedMbps => _peakMbps;
-  SpeedTestResult? _lastSpeedTest;
-  SpeedTestResult? get lastSpeedTest => _lastSpeedTest;
-  bool _cancelSpeedTest = false;
-
-  String? _publicIp;
-  bool _isCheckingIp = false;
-  String? get publicIp => _publicIp;
-  bool get isCheckingIp => _isCheckingIp;
-
-  final List<LogEntry> _logs = [];
-  List<LogEntry> get logs => List.unmodifiable(_logs);
-
-  String? _notice;
-  String? consumeNotice() {
-    final value = _notice;
-    _notice = null;
-    return value;
-  }
-
-  final Map<String, String> _overrides = {};
-  final List<VpnServer> _customServers = [];
-  List<VpnServer> _remoteServers = [];
-  Timer? _timer;
-  int _pollFailures = 0;
-  String? _connectedServerId;
-  bool _disposed = false;
-  bool _busyConnect = false;
-
-  bool get isBusyConnect => _busyConnect;
-
-  bool _isValidConfig(String text) =>
-      VpnServer.isValidVless(text) || VpnServer.isValidWgQuick(text);
-
-  void _notify() {
-    if (!_disposed) notifyListeners();
-  }
-
-  void addLog(String message) {
-    _logs.insert(0, LogEntry(DateTime.now(), message));
-    if (_logs.length > 150) _logs.removeRange(150, _logs.length);
-    _notify();
-  }
-
-  void clearLogs() {
-    _logs.clear();
-    _notify();
-  }
-
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    final customRaw = prefs.getString(StorageService.keyCustomServers);
-    if (customRaw != null) {
-      try {
-        final list = jsonDecode(customRaw) as List;
-        _customServers
-          ..clear()
-          ..addAll(
-            list
-                .whereType()
-                .map((m) => VpnServer.fromJson(m.cast<String, dynamic>()))
-                .where((s) => !s.placeholder && _isValidConfig(s.config)),
-          );
-      } catch (_) {}
-    }
-    final overridesRaw = prefs.getString(StorageService.keyServerOverrides);
-    if (overridesRaw != null) {
-      try {
-        final map = jsonDecode(overridesRaw) as Map<String, dynamic>;
-        _overrides
-          ..clear()
-          ..addAll(map.map((k, v) => MapEntry(k, v as String)));
-      } catch (_) {}
-    }
-    final remoteCache = prefs.getString(_remoteCacheKey);
-    if (remoteCache != null && _remoteServers.isEmpty) {
-      try {
-        _remoteServers = repository
-            .parseServerList(jsonDecode(remoteCache))
-            .where((s) => !s.placeholder)
-            .toList();
-      } catch (_) {}
-    }
-
-    await _rebuildServers(
-      preserveSelectionId: prefs.getString(StorageService.keySelectedServer),
-    );
-    _state = VpnUiState.disconnected;
-    addLog('App initialized. Loaded ${_servers.length} server profiles.');
-    await _syncInitialStatus();
-
-    final serverUrl = getServersUrl().trim();
-    if (serverUrl.isNotEmpty) {
-      unawaited(refreshOnlineServers(notifyOnSuccess: false));
-    }
-  }
-
-  Future<void> clearSampleCache() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_remoteCacheKey);
-    await prefs.remove(StorageService.keyServerOverrides);
-    _remoteServers.clear();
-    _overrides.clear();
-    _customServers.removeWhere((s) => s.placeholder);
-    await _persistProfiles();
-    await _rebuildServers();
-    addLog('Cleared sample server cache and overrides.');
-  }
-
-  Future<void> _syncInitialStatus() async {
-    final native = await bridge.getStatus();
-    if (native.state == 'connected') {
-      _state = VpnUiState.connected;
-      _rxBytes = native.rxBytes;
-      _txBytes = native.txBytes;
-      if (native.name.isNotEmpty) {
-        final match = _servers.where(
-          (s) => s.id == _connectedServerId || s.countryCode == native.name,
-        );
-        if (match.isNotEmpty) _selectedServer = match.first;
-      }
-      _startTimer();
-      addLog('Restored active VPN session from system service.');
-    }
-    _notify();
-  }
-
-  Future<void> _rebuildServers({String? preserveSelectionId}) async {
-    final bundled = await repository.loadBundled();
-    final byId = <String, VpnServer>{};
-
-    void addServer(VpnServer s) {
-      final overridden = _overrides[s.id];
-      final candidate = overridden != null
-          ? s.copyWith(config: overridden, placeholder: false)
-          : s;
-      if (candidate.placeholder && !candidate.custom) return;
-      byId[candidate.id] = candidate;
-    }
-
-    for (final s in bundled) {
-      addServer(s);
-    }
-    for (final s in _remoteServers) {
-      addServer(s);
-    }
-    for (final s in _customServers) {
-      byId[s.id] = s;
-    }
-
-    _servers
-      ..clear()
-      ..addAll(byId.values);
-
-    if (preserveSelectionId != null) {
-      final found = _servers.where((s) => s.id == preserveSelectionId);
-      if (found.isNotEmpty) {
-        _selectedServer = found.first;
-      }
-    }
-    if (_selectedServer == null ||
-        !_servers.any((s) => s.id == _selectedServer!.id)) {
-      if (_customServers.isNotEmpty) {
-        _selectedServer = _servers.firstWhere(
-          (s) => s.id == _customServers.first.id,
-          orElse: () => _servers.first,
-        );
-      } else if (_servers.isNotEmpty) {
-        _selectedServer = _servers.first;
-      } else {
-        _selectedServer = null;
-      }
-    }
-    if (_selectedServer != null) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        StorageService.keySelectedServer,
-        _selectedServer!.id,
-      );
-    }
-    _notify();
-  }
-
-  void selectServer(VpnServer server) {
-    _selectedServer = server;
-    SharedPreferences.getInstance().then(
-      (p) => p.setString(StorageService.keySelectedServer, server.id),
-    );
-    _notify();
-  }
-
-  int effectiveLatency(VpnServer s) {
-    final measured = _pingResults[s.id];
-    if (measured != null && !_pingFailed.contains(s.id)) return measured;
-    return s.baseLatency;
-  }
-
-  Future<int?> pingServer(VpnServer server) async {
-    if (_pingingIds.contains(server.id)) return _pingResults[server.id];
-    _pingingIds.add(server.id);
-    _notify();
-    final ms = await bridge.measurePing(server.host, server.port);
-    if (ms != null) {
-      _pingResults[server.id] = ms;
-      _pingFailed.remove(server.id);
-    } else {
-      _pingFailed.add(server.id);
-    }
-    _pingingIds.remove(server.id);
-    _notify();
-    return ms;
-  }
-
-  Future<void> pingAllServers({
-    bool onlyFiltered = false,
-    List<VpnServer>? targets,
-  }) async {
-    if (_isPingingAll) return;
-    _isPingingAll = true;
-    _notify();
-    final list = targets ?? _servers;
-    for (var i = 0; i < list.length; i += 6) {
-      final batch = list.skip(i).take(6).toList();
-      await Future.wait(batch.map((s) => pingServer(s)));
-    }
-    _isPingingAll = false;
-    addLog('Ping sweep completed for ${list.length} servers.');
-    _notify();
-  }
-
-  Future<VpnServer?> pickSmartServer({List<VpnServer>? candidates}) async {
-    final pool = (candidates ?? _servers).where((s) => !s.placeholder).toList();
-    final usable = pool.isNotEmpty ? pool : (candidates ?? _servers);
-    if (usable.isEmpty) return null;
-    await pingAllServers(targets: usable.take(12).toList());
-    final ranked = List<VpnServer>.from(usable)
-      ..sort((a, b) => effectiveLatency(a).compareTo(effectiveLatency(b)));
-    return ranked.first;
-  }
-
-  Future<void> connect({VpnServer? server}) async {
-    final target = server ?? _selectedServer;
-    if (target == null ||
-        _busyConnect ||
-        _state == VpnUiState.connected ||
-        _state == VpnUiState.connecting) {
-      return;
-    }
-    if (!_isValidConfig(target.config)) {
-      _notice = 'invalid_config';
-      _notify();
-      return;
-    }
-    _selectedServer = target;
-    _busyConnect = true;
-    _state = VpnUiState.connecting;
-    _pollFailures = 0;
-    _notify();
-
-    final protocol = target.isVless ? 'VLESS' : 'WireGuard';
-    addLog(
-      'Connecting to ${target.country} (${target.host}:${target.port}) via $protocol...',
-    );
-
-    try {
-      var native = await bridge.connect(config: target.config, name: target.id);
-      var attempts = 0;
-      while (native.state == 'connecting' && attempts < 20) {
-        await Future<void>.delayed(const Duration(seconds: 1));
-        native = await bridge.getStatus();
-        attempts++;
-      }
-
-      if (native.state == 'connected') {
-        _setConnectedState(native);
-        unawaited(sound.playConnect());
-        addLog('Tunnel UP with ${target.country} (${target.host}).');
-        _notice = 'connected';
-      } else {
-        _state = VpnUiState.disconnected;
-        addLog('VPN start returned state: ${native.state}.');
-        _notice = 'connect_incomplete';
-      }
-    } on TimeoutException {
-      _state = VpnUiState.disconnected;
-      addLog('Connection timed out.');
-      _notice = 'connect_timeout';
-    } catch (e) {
-      _state = VpnUiState.disconnected;
-      final message = e
-          .toString()
-          .replaceAll('PlatformException(', '')
-          .replaceAll(')', '');
-      addLog('Connection failed: $message');
-      _notice = message;
-    } finally {
-      _busyConnect = false;
-      _notify();
-    }
-  }
-
-  void _setConnectedState(VpnNativeStatus native) {
-    _state = VpnUiState.connected;
-    _rxBytes = native.rxBytes;
-    _txBytes = native.txBytes;
-    _connectedServerId = _selectedServer?.id;
-    _connectedSeconds = 0;
-    _downBps = 0;
-    _upBps = 0;
-    _startTimer();
-  }
-
-  Future<void> disconnect() async {
-    if (_state == VpnUiState.disconnected ||
-        _state == VpnUiState.disconnecting) {
-      return;
-    }
-    _timer?.cancel();
-    _state = VpnUiState.disconnecting;
-    _notify();
-    try {
-      await bridge.disconnect();
-    } catch (_) {}
-    _state = VpnUiState.disconnected;
-    _downBps = 0;
-    _upBps = 0;
-    _rxBytes = 0;
-    _txBytes = 0;
-    _connectedSeconds = 0;
-    _connectedServerId = null;
-    unawaited(sound.playDisconnect());
-    addLog('VPN disconnected by user.');
-    _notice = 'disconnected';
-    _notify();
-  }
-
-  Future<void> toggle() async {
-    if (_state == VpnUiState.connected || _state == VpnUiState.connecting) {
-      await disconnect();
-    } else {
-      await connect();
-    }
-  }
-
-  Future<void> smartConnect() async {
-    final best = await pickSmartServer();
-    if (best == null) return;
-    _selectedServer = best;
-    _notify();
-    await connect(server: best);
-  }
-
-  void _startTimer() {
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
-      _connectedSeconds++;
-      try {
-        final native = await bridge.getTraffic();
-        if (_state != VpnUiState.connected) return;
-        if (native.state == 'disconnected' &&
-            native.rxBytes == 0 &&
-            native.txBytes == 0 &&
-            native.name.isEmpty) {
-          final direct = await bridge.getStatus();
-          if (direct.state == 'disconnected' && _pollFailures > 2) {
-            _timer?.cancel();
-            _state = VpnUiState.disconnected;
-            _downBps = 0;
-            _upBps = 0;
-            addLog('VPN tunnel stopped by system.');
-            _notify();
-            return;
-          }
-          _pollFailures++;
-        } else {
-          _pollFailures = 0;
-        }
-
-        final deltaRx = native.rxBytes - _rxBytes;
-        final deltaTx = native.txBytes - _txBytes;
-        if (deltaRx >= 0 &&
-            deltaTx >= 0 &&
-            native.rxBytes + native.txBytes >= _rxBytes + _txBytes) {
-          _downBps = _downBps * 0.35 + deltaRx * 0.65;
-          _upBps = _upBps * 0.35 + deltaTx * 0.65;
-          _rxBytes = native.rxBytes;
-          _txBytes = native.txBytes;
-        } else {
-          _rxBytes = native.rxBytes;
-          _txBytes = native.txBytes;
-          _downBps = 0;
-          _upBps = 0;
-        }
-        _notify();
-      } catch (_) {
-        _pollFailures++;
-      }
-    });
-  }
-
-  Future<void> runSpeedTest() async {
-    if (_isSpeedTesting) return;
-    _isSpeedTesting = true;
-    _speedMbps = 0;
-    _peakMbps = 0;
-    _cancelSpeedTest = false;
-    addLog('Started download speed test.');
-    _notify();
-    try {
-      final result = await bridge.runSpeedTest(
-        onProgress: (current, peak) {
-          if (_disposed) return;
-          _speedMbps = current;
-          _peakMbps = peak > _peakMbps ? peak : _peakMbps;
-          _notify();
-        },
-        shouldCancel: () => _cancelSpeedTest,
-      );
-      _lastSpeedTest = result;
-      _speedMbps = result.averageMbps;
-      _peakMbps = result.peakMbps;
-      addLog(
-        'Speed test finished: ${result.averageMbps.toStringAsFixed(2)} Mbps (peak ${result.peakMbps.toStringAsFixed(2)}).',
-      );
-    } catch (e) {
-      addLog('Speed test error: $e');
-      _notice = 'speed_test_error';
-    } finally {
-      _isSpeedTesting = false;
-      _cancelSpeedTest = false;
-      _notify();
-    }
-  }
-
-  void cancelSpeedTest() {
-    _cancelSpeedTest = true;
-    _isSpeedTesting = false;
-    _notify();
-  }
-
-  Future<void> checkPublicIp() async {
-    if (_isCheckingIp) return;
-    _isCheckingIp = true;
-    _notify();
-    _publicIp = await bridge.fetchPublicIp();
-    _isCheckingIp = false;
-    addLog('Public IP checked: ${_publicIp ?? 'unavailable'}');
-    _notify();
-  }
-
-  bool importConfigText(String text, {String? label}) {
-    final clean = text.trim();
-    if (!_isValidConfig(clean)) return false;
-
-    final VpnServer server;
-    final int existingIndex;
-
-    if (VpnServer.isValidVless(clean)) {
-      final (host, port) = VpnServer.parseEndpoint(clean);
-      existingIndex = _customServers.indexWhere(
-        (s) => s.config.trim() == clean || (s.isVless && s.host == host && s.port == port),
-      );
-      if (existingIndex >= 0) {
-        final prev = _customServers[existingIndex];
-        server = prev.copyWith(
-          config: clean,
-          country: (label != null && label.trim().isNotEmpty) ? label.trim() : prev.country,
-          placeholder: false,
-        );
-      } else {
-        server = VpnServer.fromVlessUri(clean, label: label, placeholder: false, custom: true);
-      }
-    } else {
-      final key = VpnServer.extractPrivateKey(clean);
-      final host = VpnServer.parseEndpoint(clean).$1;
-      existingIndex = _customServers.indexWhere(
-        (s) => VpnServer.extractPrivateKey(s.config) == key && s.host == host,
-      );
-      if (existingIndex >= 0) {
-        final prev = _customServers[existingIndex];
-        server = prev.copyWith(
-          config: clean,
-          country: (label != null && label.trim().isNotEmpty) ? label.trim() : prev.country,
-          placeholder: false,
-        );
-      } else {
-        server = VpnServer.fromWgConfig(clean, label: label, placeholder: false, custom: true);
-      }
-    }
-
-    if (existingIndex >= 0) {
-      _customServers[existingIndex] = server;
-    } else {
-      _customServers.insert(0, server);
-    }
-    _selectedServer = server;
-    _persistProfiles();
-    _rebuildServers(preserveSelectionId: server.id);
-    addLog('Imported custom profile: ${server.country}.');
-    return true;
-  }
-
-  Future<String> pickAndImportFile() async {
-    try {
-      final file = await FilePicker.pickFile(
-        dialogTitle: 'Select VLESS or WireGuard config',
-        type: FileType.custom,
-        allowedExtensions: ['conf', 'txt', 'json'],
-      );
-      if (file == null) return 'cancelled';
-      final bytes = await file.readAsBytes();
-      final text = utf8.decode(bytes, allowMalformed: true);
-      final baseName = file.name.replaceAll(
-        RegExp(r'\.(conf|txt|json)$', caseSensitive: false),
-        '',
-      );
-      final ok = importConfigText(text, label: baseName.isEmpty ? null : baseName);
-      return ok ? 'ok' : 'invalid';
-    } catch (e) {
-      addLog('File import failed: $e');
-      return 'invalid';
-    }
-  }
-
-  bool updateServerConfig(VpnServer server, String configText, {String? newLabel}) {
-    final clean = configText.trim();
-    if (!_isValidConfig(clean)) return false;
-
-    if (server.custom) {
-      final idx = _customServers.indexWhere((s) => s.id == server.id);
-      if (idx >= 0) {
-        final updated = server.copyWith(
-          config: clean,
-          placeholder: false,
-          country: (newLabel != null && newLabel.trim().isNotEmpty)
-              ? newLabel.trim()
-              : server.country,
-        );
-        _customServers[idx] = updated;
-        if (_selectedServer?.id == server.id) _selectedServer = updated;
-      }
-    } else {
-      _overrides[server.id] = clean;
-      final idx = _servers.indexWhere((s) => s.id == server.id);
-      if (idx >= 0) {
-        final updated = _servers[idx].copyWith(
-          config: clean,
-          placeholder: false,
-          country: (newLabel != null && newLabel.trim().isNotEmpty)
-              ? newLabel.trim()
-              : _servers[idx].country,
-        );
-        _servers[idx] = updated;
-        if (_selectedServer?.id == server.id) _selectedServer = updated;
-      }
-    }
-    _persistProfiles();
-    addLog('Updated config for ${server.country}.');
-    _notify();
-    return true;
-  }
-
-  Future<void> deleteCustomServer(String id) async {
-    _customServers.removeWhere((s) => s.id == id);
-    await _persistProfiles();
-    await _rebuildServers();
-    if (_selectedServer?.id == id && _servers.isNotEmpty) {
-      _selectedServer = _servers.first;
-    }
-    addLog('Deleted custom profile $id.');
-    _notify();
-  }
-
-  Future<void> _persistProfiles() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      StorageService.keyCustomServers,
-      jsonEncode(_customServers.map((s) => s.toJson()).toList()),
-    );
-    await prefs.setString(
-      StorageService.keyServerOverrides,
-      jsonEncode(_overrides),
-    );
-  }
-
-  Future<bool> refreshOnlineServers({
-    String? overrideUrl,
-    bool notifyOnSuccess = true,
-  }) async {
-    final url = (overrideUrl ?? getServersUrl()).trim();
-    if (url.isEmpty) return false;
-    try {
-      final fetched = (await repository.loadRemote(url))
-          .where((s) => !s.placeholder)
-          .toList();
-      if (fetched.isEmpty) return false;
-      _remoteServers = fetched;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _remoteCacheKey,
-        jsonEncode(fetched.map((s) => s.toJson()).toList()),
-      );
-      await _rebuildServers(preserveSelectionId: _selectedServer?.id);
-      addLog('Loaded ${fetched.length} servers from remote URL.');
-      if (notifyOnSuccess) _notice = 'servers_refreshed';
-      _notify();
-      return true;
-    } catch (e) {
-      addLog('Remote server fetch failed: $e');
-      if (notifyOnSuccess) _notice = 'servers_refresh_failed';
-      _notify();
-      return false;
-    }
-  }
-
-  void clearNoticeOnly() {
-    _notice = null;
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initial?.name ?? '');
+    _uriCtrl = TextEditingController(text: widget.initial?.uri ?? '');
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    _timer?.cancel();
+    _nameCtrl.dispose();
+    _uriCtrl.dispose();
     super.dispose();
   }
+
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = (data?.text ?? '').trim();
+    if (!mounted) return;
+    if (text.isEmpty) {
+      setState(() {
+        _errorText = 'Clipboard ទទេ។ សូម Copy តំណ vless:// ជាមុន។';
+      });
+      return;
+    }
+    setState(() {
+      _uriCtrl.text = text;
+      if (_nameCtrl.text.trim().isEmpty) {
+        final preview = VlessEntry.parse(text);
+        if (preview != null) _nameCtrl.text = preview.name;
+      }
+      _errorText = null;
+    });
+  }
+
+  void _save() {
+    final entry = VlessEntry.parse(_uriCtrl.text, customName: _nameCtrl.text);
+    if (entry == null) {
+      setState(() {
+        _errorText =
+            'តំណមិនត្រឹមត្រូវ។ ត្រូវចាប់ផ្តើមដោយ vless://uuid@host:port';
+      });
+      return;
+    }
+    Navigator.of(context).pop(entry);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('ដាក់ / កែសម្រួល VLESS Link'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'ឈ្មោះ Profile (ជម្រើស)',
+                hintText: 'CAV 1-vless-ws',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _uriCtrl,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'VLESS URI',
+                hintText: 'vless://uuid@host:port?type=ws&security=none...#Name',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _pasteFromClipboard,
+                icon: const Icon(Icons.content_paste_rounded, size: 18),
+                label: const Text('Paste ពី Clipboard'),
+              ),
+            ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _errorText!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12.5),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('បោះបង់'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('រក្សាទុក'),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> startServerWithPlaceholderCheck(
+  BuildContext context,
+  VpnController controller,
+  VpnServer server,
+) async {
+  controller.selectServer(server);
+  await controller.connect(server: server);
+}
+
+Future<void> showConfigEditorDialog(
+  BuildContext context, [
+  VpnController? controller,
+  VpnServer? server,
+  VpnServer? existing,
+]) async {
+  final target = existing ?? server;
+  final initial = (target != null && target.isVless)
+      ? VlessEntry.parse(target.config, customName: target.country)
+      : null;
+  final entry = await showVlessConfigDialog(context, initial: initial);
+  if (entry == null || !context.mounted || controller == null) return;
+
+  final ok = target != null
+      ? controller.updateServerConfig(target, entry.uri, newLabel: entry.name)
+      : controller.importConfigText(entry.uri, label: entry.name);
+
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        ok ? 'បានរក្សាទុក VLESS: ${entry.name}' : 'តំណ VLESS មិនត្រឹមត្រូវ។',
+      ),
+    ),
+  );
+}
+
+Future<void> showSpeedTestDialog(
+  BuildContext context, [
+  VpnController? controller,
+]) async {
+  if (controller == null) return;
+  await controller.runSpeedTest();
+  if (!context.mounted) return;
+  final last = controller.lastSpeedTest;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('លទ្ធផលតេស្តល្បឿន'),
+      content: Text(
+        last == null
+            ? 'មិនមានទិន្នន័យតេស្ត។'
+            : 'មធ្យម: ${last.averageMbps.toStringAsFixed(2)} Mbps\nកំពូល: ${last.peakMbps.toStringAsFixed(2)} Mbps',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('បិទ'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> showPublicIpDialog(
+  BuildContext context, [
+  VpnController? controller,
+]) async {
+  if (controller == null) return;
+  await controller.checkPublicIp();
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Public IP'),
+      content: Text(controller.publicIp ?? 'មិនអាចទាញ IP បាន។'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('បិទ'),
+        ),
+      ],
+    ),
+  );
 }
