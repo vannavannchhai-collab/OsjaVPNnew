@@ -88,7 +88,7 @@ jobs:
       - name: Run Flutter tests
         run: flutter test
 
-      - name: Build universal and split-per-ABI APKs
+      - name: Build universal and split-per-abi APKs
         env:
           API_URL: ${{ vars.OSJA_API_BASE_URL }}
           GROUP_URL: ${{ vars.TELEGRAM_GROUP_URL }}
@@ -179,6 +179,30 @@ jobs:
           fi
 
           xcodebuild -list -project ios/Runner.xcodeproj || true
+
+      - name: Patch WireGuardKitC.h (#include <sys/types.h>)
+        run: |
+          set -euo pipefail
+          HDR="ios/PacketTunnel/WireGuardKitC/WireGuardKitC.h"
+          if [ -f "$HDR" ]; then
+            if ! grep -q '<sys/types.h>' "$HDR"; then
+              python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("ios/PacketTunnel/WireGuardKitC/WireGuardKitC.h")
+          text = p.read_text(encoding="utf-8")
+          if '#include "key.h"' in text:
+              text = text.replace('#include "key.h"', '#include <sys/types.h>\n#include "key.h"', 1)
+          else:
+              text = '#include <sys/types.h>\n' + text
+          p.write_text(text, encoding="utf-8")
+          print("Patched WireGuardKitC.h with #include <sys/types.h>")
+          PY
+            else
+              echo "WireGuardKitC.h already includes <sys/types.h>"
+            fi
+          else
+            echo "WireGuardKitC.h not found — skipping patch."
+          fi
 
       - name: Fix Tun2SocksKit HevSocks5Tunnel checksum (local SwiftPM)
         run: |
