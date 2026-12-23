@@ -61,7 +61,7 @@ IDS = Ids()
 
 
 def normalize_pbxproj_bytes(raw: bytes) -> str:
-    """Strip BOM/leading noise so // !$*UTF8*$! is always at line 1."""
+    """Strip BOM/leading noise so // !$*UTF8*$! is always at byte 0."""
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -69,12 +69,12 @@ def normalize_pbxproj_bytes(raw: bytes) -> str:
 
     marker = b"// !$*UTF8*$!"
     idx = raw.find(marker)
+    if idx == -1:
+        raise RuntimeError("project.pbxproj missing // !$*UTF8*$! header")
     if idx > 0:
         raw = raw[idx:]
 
     text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-    if not text.startswith("// !$*UTF8*$!"):
-        raise RuntimeError("project.pbxproj missing // !$*UTF8*$! header")
     if not text.endswith("\n"):
         text += "\n"
     return text
@@ -973,7 +973,17 @@ def main() -> None:
         with open(PBXPROJ_PATH, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         if shutil.which("plutil"):
-            subprocess.run(["plutil", "-lint", PBXPROJ_PATH], check=True)
+            proc = subprocess.run(
+                ["plutil", "-lint", PBXPROJ_PATH],
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                with open(PBXPROJ_PATH, "rb") as f:
+                    head_bytes = f.read(120)
+                raise RuntimeError(
+                    f"plutil failed ({proc.returncode}): {proc.stdout.strip()} {proc.stderr.strip()} | head={head_bytes!r}"
+                )
     except Exception:
         shutil.move(backup_path, PBXPROJ_PATH)
         raise
