@@ -246,6 +246,27 @@ jobs:
               print("XCRemoteSwiftPackageReference for Tun2SocksKit not found; leaving pbxproj unchanged.")
           PY
 
+      - name: Validate project.pbxproj (plutil & xcodeproj)
+        run: |
+          set -euo pipefail
+          PBX="ios/Runner.xcodeproj/project.pbxproj"
+
+          echo "=== 1. plutil -lint ==="
+          plutil -lint "$PBX"
+
+          echo "=== 2. Check diff vs backup ==="
+          diff -u /tmp/project.pbxproj.bak "$PBX" || true
+
+          echo "=== 3. Check SwiftPM sections ==="
+          grep -n -C 5 -E 'XCLocalSwiftPackageReference|XCRemoteSwiftPackageReference|29FE2E3C84650E60407EBA00' "$PBX" || true
+
+          echo "=== 4. Test parsing with xcodeproj gem ==="
+          ruby -e '
+            require "xcodeproj"
+            proj = Xcodeproj::Project.open("ios/Runner.xcodeproj")
+            puts "xcodeproj parsed OK. Targets: #{proj.targets.map(&:name).join(", ")}"
+          '
+
       - name: Clean invalid SwiftPM caches and Package.resolved
         run: |
           set -euo pipefail
@@ -262,7 +283,9 @@ jobs:
           set -euo pipefail
           if [ -f "ios/Podfile" ]; then
             cd ios
-            pod install --repo-update
+            pod --version
+            ruby -r xcodeproj -e 'puts "xcodeproj gem: #{Xcodeproj::VERSION}"' || true
+            pod install --repo-update --verbose
           else
             echo "No ios/Podfile found — skipping pod install."
           fi
