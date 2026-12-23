@@ -1159,8 +1159,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/EbrahimTahernejad/Tun2SocksKit";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 5.15.0;
+				kind = exactVersion;
+				version = 5.16.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
