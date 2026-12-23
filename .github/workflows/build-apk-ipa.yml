@@ -57,7 +57,7 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "Release signing secrets detected — signing release APKs."
-            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release-keystore.jks
             cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
@@ -84,10 +84,20 @@ jobs:
           SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
           APP_VERSION: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
+
+          clean_define() {
+            printf '%s' "${1:-}" | tr -d '[:space:]'
+          }
+
+          API_URL="$(clean_define "${API_URL:-}")"
+          GROUP_URL="$(clean_define "${GROUP_URL:-}")"
+          SERVERS_URL="$(clean_define "${SERVERS_URL:-}")"
+
           ARGS=()
-          if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
-          if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
-          if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
+          [ -n "$API_URL" ] && ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL")
+          [ -n "$GROUP_URL" ] && ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL")
+          [ -n "$SERVERS_URL" ] && ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL")
 
           VERSION_TAG="${{ github.ref_name }}"
           if [[ "$VERSION_TAG" != v* ]]; then VERSION_TAG="build-${GITHUB_RUN_NUMBER}"; fi
@@ -104,9 +114,11 @@ jobs:
             fi
           done
 
-          cd out
-          sha256sum *.apk > checksums-sha256.txt
-          ls -lh
+          (
+            cd out
+            sha256sum *.apk > checksums-sha256.txt
+            ls -lh
+          )
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
@@ -138,7 +150,10 @@ jobs:
           cache: false
 
       - name: Configure PacketTunnel + XrayTunnel targets in Xcode project
-        run: python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
+        run: |
+          set -euo pipefail
+          BUNDLE_ID="$(printf '%s' "${IOS_BUNDLE_ID:-}" | tr -d '[:space:]')"
+          python3 scripts/setup_ios_extension.py --bundle-id "$BUNDLE_ID"
 
       - name: Get packages
         run: flutter pub get
@@ -149,19 +164,31 @@ jobs:
           GROUP_URL: ${{ vars.TELEGRAM_GROUP_URL }}
           SERVERS_URL: ${{ vars.OSJA_SERVERS_URL }}
         run: |
+          set -euo pipefail
+
+          clean_define() {
+            printf '%s' "${1:-}" | tr -d '[:space:]'
+          }
+
+          API_URL="$(clean_define "${API_URL:-}")"
+          GROUP_URL="$(clean_define "${GROUP_URL:-}")"
+          SERVERS_URL="$(clean_define "${SERVERS_URL:-}")"
+          BUNDLE_ID="$(clean_define "${IOS_BUNDLE_ID:-}")"
+
           ARGS=()
-          if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
-          if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
-          if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
+          [ -n "$API_URL" ] && ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL")
+          [ -n "$GROUP_URL" ] && ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL")
+          [ -n "$SERVERS_URL" ] && ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL")
           # Keep the Dart-side VLESS extension/App-Group IDs in sync with
           # setup_ios_extension.py --bundle-id above.
-          ARGS+=("--dart-define=OSJA_IOS_BUNDLE_ID=$IOS_BUNDLE_ID")
+          [ -n "$BUNDLE_ID" ] && ARGS+=("--dart-define=OSJA_IOS_BUNDLE_ID=$BUNDLE_ID")
 
           # Note: flutter build ipa --no-codesign builds Runner.xcarchive and skips IPA export.
           flutter build ipa --no-codesign --release "${ARGS[@]}"
 
       - name: Package unsigned IPA and verify extensions embedded
         run: |
+          set -euo pipefail
           ARCHIVE_APP="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
           if [ ! -d "$ARCHIVE_APP" ]; then
             echo "::error::Runner.app not found inside archive"
@@ -170,12 +197,12 @@ jobs:
           fi
           if [ ! -d "$ARCHIVE_APP/PlugIns/PacketTunnel.appex" ]; then
             echo "::error::PacketTunnel.appex is missing from Runner.app/PlugIns"
-            ls -la "$ARCHIVE_APP" || true
+            ls -la "$ARCHIVE_APP/PlugIns" || true
             exit 1
           fi
           if [ ! -d "$ARCHIVE_APP/PlugIns/XrayTunnel.appex" ]; then
             echo "::error::XrayTunnel.appex is missing from Runner.app/PlugIns"
-            ls -la "$ARCHIVE_APP" || true
+            ls -la "$ARCHIVE_APP/PlugIns" || true
             exit 1
           fi
 
@@ -185,9 +212,11 @@ jobs:
           (cd /tmp/osja_payload && zip -qry "$GITHUB_WORKSPACE/out/OsjaVPN-ios-unsigned.ipa" Payload)
           rm -rf /tmp/osja_payload
 
-          cd out
-          shasum -a 256 OsjaVPN-ios-unsigned.ipa > checksums-ios-sha256.txt
-          ls -lh
+          (
+            cd out
+            shasum -a 256 OsjaVPN-ios-unsigned.ipa > checksums-ios-sha256.txt
+            ls -lh
+          )
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
@@ -215,6 +244,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" artifacts/* \
+          set -euo pipefail
+          FILES=()
+          while IFS= read -r -d '' f; do
+            FILES+=("$f")
+          done < <(find artifacts -type f -print0)
+
+          gh release create "${{ github.ref_name }}" "${FILES[@]}" \
             --title "OsjaVPN ${{ github.ref_name }}" \
             --generate-notes
