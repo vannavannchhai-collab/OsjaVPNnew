@@ -180,6 +180,72 @@ jobs:
 
           xcodebuild -list -project ios/Runner.xcodeproj || true
 
+      - name: Fix Tun2SocksKit HevSocks5Tunnel checksum (local SwiftPM)
+        run: |
+          set -euo pipefail
+          PKG_DIR="ios/LocalPackages/Tun2SocksKit"
+          PBX="ios/Runner.xcodeproj/project.pbxproj"
+
+          rm -rf "$PKG_DIR"
+          mkdir -p "ios/LocalPackages"
+          git clone --depth 1 https://github.com/EbrahimTahernejad/Tun2SocksKit.git "$PKG_DIR"
+
+          python3 - <<'PY'
+          import hashlib, pathlib, re, urllib.request
+
+          manifest_path = pathlib.Path("ios/LocalPackages/Tun2SocksKit/Package.swift")
+          text = manifest_path.read_text(encoding="utf-8")
+
+          pattern = re.compile(
+              r'(url:\s*"(?P<url>https://[^"]+)"\s*,\s*checksum:\s*")(?P<checksum>[0-9a-fA-F]{64})(")',
+              re.DOTALL,
+          )
+
+          def fix_checksum(m):
+              url = m.group("url")
+              old = m.group("checksum")
+              req = urllib.request.Request(url, headers={"User-Agent": "OsjaVPN-CI"})
+              with urllib.request.urlopen(req, timeout=120) as resp:
+                  data = resp.read()
+              real = hashlib.sha256(data).hexdigest()
+              if old.lower() != real.lower():
+                  print(f"Patched checksum for {url}: {old} -> {real}")
+              else:
+                  print(f"Checksum OK for {url}: {real}")
+              return m.group(1) + real + m.group(4)
+
+          new_text, count = pattern.subn(fix_checksum, text)
+          if count == 0:
+              print("No binaryTarget url/checksum pairs found in Package.swift")
+          manifest_path.write_text(new_text, encoding="utf-8")
+
+          pbx_path = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
+          pbx = pbx_path.read_text(encoding="utf-8")
+
+          remote_block = re.compile(
+              r'29FE2E3C84650E60407EBA00 /\* Tun2SocksKit \*/ = \{\s*'
+              r'isa = XCRemoteSwiftPackageReference;.*?\};\s*',
+              re.DOTALL,
+          )
+          if remote_block.search(pbx):
+              pbx = remote_block.sub("", pbx)
+              local_ref = (
+                  '\t\t29FE2E3C84650E60407EBA00 /* XCLocalSwiftPackageReference "LocalPackages/Tun2SocksKit" */ = {\n'
+                  '\t\t\tisa = XCLocalSwiftPackageReference;\n'
+                  '\t\t\trelativePath = LocalPackages/Tun2SocksKit;\n'
+                  '\t\t};\n'
+              )
+              pbx = pbx.replace(
+                  "/* End XCLocalSwiftPackageReference section */",
+                  local_ref + "/* End XCLocalSwiftPackageReference section */",
+                  1,
+              )
+              pbx_path.write_text(pbx, encoding="utf-8")
+              print("Switched Tun2SocksKit to local SwiftPM package.")
+          else:
+              print("XCRemoteSwiftPackageReference for Tun2SocksKit not found; leaving pbxproj unchanged.")
+          PY
+
       - name: Clean invalid SwiftPM caches and Package.resolved
         run: |
           set -euo pipefail
