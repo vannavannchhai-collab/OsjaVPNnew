@@ -91,8 +91,8 @@ class _MainShellState extends State<MainShell> {
         text = s.invalidConfig;
         bg = const Color(0xFF7A2438);
         break;
-      case 'vless_only_android':
-        text = s.vlessOnlyAndroid;
+      case 'vless_platform_unsupported':
+        text = s.vlessPlatformUnsupported;
         bg = const Color(0xFF7A2438);
         break;
       case 'vless_permission_denied':
