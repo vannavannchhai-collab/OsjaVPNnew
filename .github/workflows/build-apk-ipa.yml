@@ -180,6 +180,41 @@ jobs:
 
           xcodebuild -list -project ios/Runner.xcodeproj || true
 
+      - name: Fix Xcode build cycle (move Embed App Extensions before Thin Binary)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, re
+
+          p = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
+          text = p.read_text(encoding="utf-8")
+
+          target_marker = "97C146ED1CF9000F007C117D /* Runner */ = {"
+          t_idx = text.find(target_marker)
+          if t_idx == -1:
+              raise SystemExit("Runner target not found in project.pbxproj")
+
+          bp_start = text.find("buildPhases = (", t_idx)
+          bp_end = text.find(");", bp_start)
+          block = text[bp_start:bp_end]
+
+          embed_re = re.compile(r'^\s*[0-9A-F]{24} /\* Embed App Extensions \*/,\n', re.MULTILINE)
+          thin_re = re.compile(r'^(\s*[0-9A-F]{24} /\* Thin Binary \*/,\n)', re.MULTILINE)
+
+          m_embed = embed_re.search(block)
+          m_thin = thin_re.search(block)
+
+          if m_embed and m_thin and m_embed.start() > m_thin.start():
+              embed_line = m_embed.group(0)
+              new_block = embed_re.sub("", block, count=1)
+              new_block = thin_re.sub(embed_line + r"\1", new_block, count=1)
+              text = text[:bp_start] + new_block + text[bp_end:]
+              p.write_text(text, encoding="utf-8")
+              print("Moved Embed App Extensions before Thin Binary.")
+          else:
+              print("Build phase order already OK.")
+          PY
+
       - name: Patch WireGuardKitC.h (#include <sys/types.h>)
         run: |
           set -euo pipefail
