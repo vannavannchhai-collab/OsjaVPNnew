@@ -1,15 +1,24 @@
-import 'package:flutter_v2ray/flutter_v2ray.dart';
+import 'dart:async';
+
+import 'package:flutter_v2ray_plus/flutter_v2ray.dart';
 
 import 'vpn_bridge.dart';
 
-/// Thin wrapper around the `flutter_v2ray` plugin (embedded Xray core).
+/// Thin wrapper around the `flutter_v2ray_plus` plugin (embedded Xray core).
 ///
-/// The plugin only implements Android; callers must guard other platforms
-/// before using this engine. The client is created lazily so plain unit and
-/// widget tests never touch the plugin's platform channels.
+/// Works on Android (VpnService + tun2socks) and iOS (XrayTunnel packet
+/// tunnel extension). The client is created lazily and the status stream is
+/// only subscribed after [ensureInitialized], so plain unit and widget tests
+/// never touch the plugin's platform channels.
 class VlessEngine {
+  VlessEngine({this.iosAppBundleId = 'com.osjavpn.app'});
+
+  /// Bundle ID of the iOS app; the native side appends `.XrayTunnel` itself.
+  final String iosAppBundleId;
+
   FlutterV2ray? _client;
   bool _initialized = false;
+  StreamSubscription<dynamic>? _statusSub;
   VpnNativeStatus _status = VpnNativeStatus.empty;
   String _remark = '';
 
@@ -18,13 +27,12 @@ class VlessEngine {
 
   String get lastState => _status.state;
 
-  /// Creates the plugin client on first use.
-  ///
-  /// The status callback uses an inferred parameter type because the plugin
-  /// keeps V2RayStatus in a sub-library that may not be re-exported.
+  /// Creates the plugin client on first use and subscribes to status events.
   FlutterV2ray _ensureClient() {
-    return _client ??= FlutterV2ray(
-      onStatusChanged: (status) {
+    if (_client != null) return _client!;
+    final client = FlutterV2ray();
+    _statusSub = client.onStatusChanged.listen(
+      (status) {
         _status = VpnNativeStatus(
           state: _mapState(status.state),
           name: _remark,
@@ -33,7 +41,13 @@ class VlessEngine {
           lastHandshake: 0,
         );
       },
+      onError: (_) {
+        // Status updates are best-effort; ignore channel errors (e.g. when
+        // the platform side is not available).
+      },
     );
+    _client = client;
+    return client;
   }
 
   /// Maps the plugin's uppercase state strings onto the tunnel state names
@@ -48,15 +62,23 @@ class VlessEngine {
   }
 
   /// Initializes the Xray core once; safe to call repeatedly.
+  ///
+  /// On iOS the packet tunnel extension's bundle ID and App Group are
+  /// derived from [iosAppBundleId] (`<id>.XrayTunnel` / `group.<id>`),
+  /// matching what `setup_ios_extension.py` writes into the Xcode project.
   Future<void> ensureInitialized() async {
     final client = _ensureClient();
     if (!_initialized) {
-      await client.initializeV2Ray();
+      await client.initializeVless(
+        providerBundleIdentifier: iosAppBundleId,
+        groupIdentifier: 'group.$iosAppBundleId',
+      );
       _initialized = true;
     }
   }
 
-  /// Requests the Android VPN permission. Returns true when granted.
+  /// Requests the VPN permission (Android VpnService consent; iOS loads the
+  /// tunnel profile, which triggers the VPN permission dialog).
   Future<bool> requestPermission() async {
     await ensureInitialized();
     return _client!.requestPermission();
@@ -79,7 +101,7 @@ class VlessEngine {
       txBytes: 0,
       lastHandshake: 0,
     );
-    await _client!.startV2Ray(
+    await _client!.startVless(
       remark: remark,
       config: fullConfig,
     );
@@ -87,7 +109,13 @@ class VlessEngine {
 
   /// Stops the tunnel. Safe to call when not running.
   Future<void> disconnect() async {
-    await _client?.stopV2Ray();
+    await _client?.stopVless();
     _status = VpnNativeStatus.empty;
+  }
+
+  /// Cancels the status subscription.
+  void dispose() {
+    unawaited(_statusSub?.cancel());
+    _statusSub = null;
   }
 }
