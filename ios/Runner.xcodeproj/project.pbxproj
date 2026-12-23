@@ -110,11 +110,11 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7D895D75B145EA4E390777FF /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
 		45C7F7E42137D197A4814944 /* WgQuickParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WgQuickParser.swift; sourceTree = "<group>"; };
-		B9A0894DEA1A964FEC925933 /* Array+ConcurrentMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Array+ConcurrentMap.swift; sourceTree = "<group>"; };
+		B9A0894DEA1A964FEC925933 /* Array+ConcurrentMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Array+ConcurrentMap.swift"; sourceTree = "<group>"; };
 		AC4D9D370DCFED4913010BC3 /* DNSResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DNSResolver.swift; sourceTree = "<group>"; };
 		4672B02D76A65ADD1298EA11 /* DNSServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DNSServer.swift; sourceTree = "<group>"; };
 		A9AE7F59AC1722624B7E98F4 /* Endpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Endpoint.swift; sourceTree = "<group>"; };
-		92C83410AE6ADE0A56D3E7E0 /* IPAddress+AddrInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAddress+AddrInfo.swift; sourceTree = "<group>"; };
+		92C83410AE6ADE0A56D3E7E0 /* IPAddress+AddrInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IPAddress+AddrInfo.swift"; sourceTree = "<group>"; };
 		4216C6909615BA3E40668660 /* IPAddressRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAddressRange.swift; sourceTree = "<group>"; };
 		1E7FC49CBC533881052B60B1 /* InterfaceConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceConfiguration.swift; sourceTree = "<group>"; };
 		EA3CABF5CE7F1190875CDD01 /* PacketTunnelSettingsGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelSettingsGenerator.swift; sourceTree = "<group>"; };
@@ -126,7 +126,7 @@
 		689ABE230E0C4D10B8AADE4B /* x25519.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = x25519.c; sourceTree = "<group>"; };
 		DFAB0D9F9F64482CAFFB6747 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0D39F1743FAA4E39F01B1780 /* PacketTunnel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PacketTunnel.entitlements; sourceTree = "<group>"; };
-		B0F09E95943134955A1DC7EE /* PacketTunnel-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PacketTunnel-Bridging-Header.h; sourceTree = "<group>"; };
+		B0F09E95943134955A1DC7EE /* PacketTunnel-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "PacketTunnel-Bridging-Header.h"; sourceTree = "<group>"; };
 		0148E17B4F772300FAE0B622 /* key.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = key.h; sourceTree = "<group>"; };
 		DC1064B0DFCD6C7ED4225889 /* x25519.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = x25519.h; sourceTree = "<group>"; };
 		EF8ACDA295570FEF34FB7452 /* WireGuardKitC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WireGuardKitC.h; sourceTree = "<group>"; };
@@ -413,25 +413,6 @@
 			);
 		};
 /* End PBXProject section */
-/* Begin XCRemoteSwiftPackageReference section */
-		29FE2E3C84650E60407EBA00 /* Tun2SocksKit */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/EbrahimTahernejad/Tun2SocksKit";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 5.15.0;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		8053B634887C42C622BBFC83 /* Tun2SocksKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 29FE2E3C84650E60407EBA00 /* Tun2SocksKit */;
-			productName = Tun2SocksKit;
-		};
-/* End XCSwiftPackageProductDependency section */
-
 
 /* Begin PBXResourcesBuildPhase section */
 		331C807F294A63A400263BE5 /* Resources */ = {
@@ -1173,10 +1154,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		29FE2E3C84650E60407EBA00 /* Tun2SocksKit */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/EbrahimTahernejad/Tun2SocksKit";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.15.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;
+		};
+		8053B634887C42C622BBFC83 /* Tun2SocksKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 29FE2E3C84650E60407EBA00 /* Tun2SocksKit */;
+			productName = Tun2SocksKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
