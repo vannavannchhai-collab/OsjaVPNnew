@@ -137,7 +137,7 @@ jobs:
           go-version: stable
           cache: false
 
-      - name: Configure PacketTunnel target in Xcode project
+      - name: Configure PacketTunnel + XrayTunnel targets in Xcode project
         run: python3 scripts/setup_ios_extension.py --bundle-id "$IOS_BUNDLE_ID"
 
       - name: Get packages
@@ -153,11 +153,14 @@ jobs:
           if [ -n "$API_URL" ]; then ARGS+=("--dart-define=OSJA_API_BASE_URL=$API_URL"); fi
           if [ -n "$GROUP_URL" ]; then ARGS+=("--dart-define=TELEGRAM_GROUP_URL=$GROUP_URL"); fi
           if [ -n "$SERVERS_URL" ]; then ARGS+=("--dart-define=OSJA_SERVERS_URL=$SERVERS_URL"); fi
+          # Keep the Dart-side VLESS extension/App-Group IDs in sync with
+          # setup_ios_extension.py --bundle-id above.
+          ARGS+=("--dart-define=OSJA_IOS_BUNDLE_ID=$IOS_BUNDLE_ID")
 
           # Note: flutter build ipa --no-codesign builds Runner.xcarchive and skips IPA export.
           flutter build ipa --no-codesign --release "${ARGS[@]}"
 
-      - name: Package unsigned IPA and verify extension embedded
+      - name: Package unsigned IPA and verify extensions embedded
         run: |
           ARCHIVE_APP="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
           if [ ! -d "$ARCHIVE_APP" ]; then
@@ -167,6 +170,11 @@ jobs:
           fi
           if [ ! -d "$ARCHIVE_APP/PlugIns/PacketTunnel.appex" ]; then
             echo "::error::PacketTunnel.appex is missing from Runner.app/PlugIns"
+            ls -la "$ARCHIVE_APP" || true
+            exit 1
+          fi
+          if [ ! -d "$ARCHIVE_APP/PlugIns/XrayTunnel.appex" ]; then
+            echo "::error::XrayTunnel.appex is missing from Runner.app/PlugIns"
             ls -la "$ARCHIVE_APP" || true
             exit 1
           fi
