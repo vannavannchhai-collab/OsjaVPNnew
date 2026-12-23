@@ -32,3 +32,6 @@ Runner/GeneratedPluginRegistrant.*
 !default.mode2v3
 !default.pbxuser
 !default.perspectivev3
+
+# XRay core framework for the XrayTunnel extension (fetched by scripts/setup_ios_extension.py)
+XrayTunnel/XRay.xcframework/
