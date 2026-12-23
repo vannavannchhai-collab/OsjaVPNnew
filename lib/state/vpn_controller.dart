@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/app_config.dart';
 import '../models/vpn_server.dart';
 import '../models/vless_link.dart';
 import '../services/server_repository.dart';
@@ -33,7 +34,7 @@ class VpnController extends ChangeNotifier {
   final SoundService sound;
   final String Function() getServersUrl;
 
-  /// Xray (VLESS) engine — Android only; kept lazy so tests never touch it.
+  /// Xray (VLESS) engine — Android + iOS; kept lazy so tests never touch it.
   final VlessEngine vlessEngine;
 
   VpnController({
@@ -46,7 +47,7 @@ class VpnController extends ChangeNotifier {
         repository = repository ?? ServerRepository(),
         sound = sound ?? SoundService(enabled: false, disablePlatformAudio: true),
         getServersUrl = getServersUrl ?? (() => ''),
-        vlessEngine = vlessEngine ?? VlessEngine();
+        vlessEngine = vlessEngine ?? VlessEngine(iosAppBundleId: AppConfig.iosAppBundleId);
 
   /// Protocol of the tunnel that is currently up (or was last up).
   String _activeProtocol = VpnProtocol.wireguard;
@@ -348,12 +349,12 @@ class VpnController extends ChangeNotifier {
     }
   }
 
-  /// Connects through the embedded Xray core (VLESS). Android only — the
-  /// flutter_v2ray plugin has no iOS implementation, iOS keeps WireGuard.
+  /// Connects through the embedded Xray core (VLESS). Works on Android
+  /// (VpnService + tun2socks) and iOS (XrayTunnel packet tunnel extension).
   Future<void> _connectVless(VpnServer target) async {
-    if (kIsWeb || !Platform.isAndroid) {
-      _notice = 'vless_only_android';
-      addLog('VLESS is only supported on Android; use a WireGuard config on this device.');
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+      _notice = 'vless_platform_unsupported';
+      addLog('VLESS is only supported on Android and iOS.');
       _notify();
       return;
     }
