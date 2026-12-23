@@ -7,13 +7,13 @@ workers_dev = true
 #   npx wrangler kv namespace create OSJA_KV
 # Then paste the returned id below (and preview_id).
 kv_namespaces = [
-  { binding = "OSJA_KV", id = "REPLACE_WITH_KV_NAMESPACE_ID", preview_id = "REPLACE_WITH_PREVIEW_KV_ID" }
+  { binding = "OSJA_KV", id = "80832723872142b1b0d4f700edee68ce", preview_id = "REPLACE_WITH_PREVIEW_KV_ID" }
 ]
 
 [vars]
-BOT_USERNAME = "YourOsjaVpnBot"
-TELEGRAM_GROUP_ID = "-1001234567890"
-TELEGRAM_GROUP_URL = "https://t.me/your_group"
+BOT_USERNAME = "@joinbotvpn_bot"
+TELEGRAM_GROUP_ID = "-1005715115359"
+TELEGRAM_GROUP_URL = "https://t.me/osjavpn"
 
 # Secrets (set via CLI, never write them in this file):
 #   npx wrangler secret put TELEGRAM_BOT_TOKEN
