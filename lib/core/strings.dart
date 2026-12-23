@@ -113,9 +113,9 @@ class S {
       ? 'តំណ VLESS មិនត្រឹមត្រូវ។ ទម្រង់ត្រូវមាន ៖ vless://UUID@អាសយដ្ឋាន:លេខPort'
       : 'Invalid VLESS link. Expected format: vless://uuid@host:port';
   String get vlessBadge => 'VLESS';
-  String get vlessOnlyAndroid => km
-      ? 'VLESS ដំណើរការតែលើ Android ប៉ុណ្ណោះ។ លើ iOS សូមប្រើ WireGuard .conf ជំនួស។'
-      : 'VLESS runs on Android only. On iOS, use a WireGuard .conf instead.';
+  String get vlessPlatformUnsupported => km
+      ? 'VLESS ដំណើរការលើទូរស័ព្ទ Android និង iOS ប៉ុណ្ណោះ។'
+      : 'VLESS runs on Android and iOS phones only.';
   String get vlessPermissionDenied => km
       ? 'សិទ្ធិ VPN ត្រូវបានបដិសេធ។ សូមព្យាយាមម្ដងទៀត ហើយចុចអនុញ្ញាត។'
       : 'VPN permission was denied. Please try again and allow access.';
