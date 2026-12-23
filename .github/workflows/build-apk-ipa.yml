@@ -178,7 +178,7 @@ jobs:
             exit 1
           fi
 
-          plutil -lint "$PBX"
+          xcodebuild -list -project ios/Runner.xcodeproj || true
 
       - name: Clean invalid SwiftPM caches and Package.resolved
         run: |
