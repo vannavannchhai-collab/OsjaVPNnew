@@ -3,8 +3,6 @@ package com.osjavpn.app
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import com.wireguard.android.backend.BackendException
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
@@ -15,43 +13,24 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private val channelName = "osja_vpn/control"
+    private val vpnPermissionRequestCode = 2401
 
     private val backend: GoBackend by lazy { GoBackend(applicationContext) }
+
     @Volatile
     private var activeTunnel: SimpleTunnel? = null
+
     @Volatile
     private var workerRunning = false
 
     private var pendingResult: MethodChannel.Result? = null
     private var pendingConfig: Config? = null
     private var pendingTunnel: SimpleTunnel? = null
-
-    private val vpnPermissionLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { activityResult ->
-        val result = pendingResult
-        val config = pendingConfig
-        val tunnel = pendingTunnel
-        pendingResult = null
-        pendingConfig = null
-        pendingTunnel = null
-
-        if (result != null) {
-            if (activityResult.resultCode == Activity.RESULT_OK && config != null && tunnel != null) {
-                bringTunnelUp(tunnel, config, result)
-            } else {
-                result.error(
-                    "VPN_PERMISSION_DENIED",
-                    "សិទ្ធិ VPN ត្រូវបានបដិសេធ / VPN permission was denied.",
-                    null
-                )
-            }
-        }
-    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -65,6 +44,7 @@ class MainActivity : FlutterActivity() {
                             result.error("STATUS_ERROR", e.message, null)
                         }
                     }
+
                     "connect" -> {
                         val wgConfig = call.argument<String>("config")?.trim()
                         val requestedName = call.argument<String>("name") ?: "osjavpn"
@@ -76,6 +56,7 @@ class MainActivity : FlutterActivity() {
                             result.error("VPN_BUSY", "កំពុងដំណើរការតភ្ជាប់រួចរាល់ហើយ។", null)
                             return@setMethodCallHandler
                         }
+
                         val tunnel = SimpleTunnel(sanitizeTunnelName(requestedName))
                         val parsed: Config = try {
                             Config.parse(
@@ -92,17 +73,17 @@ class MainActivity : FlutterActivity() {
                             pendingConfig = parsed
                             pendingTunnel = tunnel
                             try {
-                                vpnPermissionLauncher.launch(prepareIntent)
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(prepareIntent, vpnPermissionRequestCode)
                             } catch (e: Exception) {
-                                pendingResult = null
-                                pendingConfig = null
-                                pendingTunnel = null
+                                clearPendingPermission()
                                 result.error("VPN_PERMISSION_ERROR", e.message, null)
                             }
                         } else {
                             bringTunnelUp(tunnel, parsed, result)
                         }
                     }
+
                     "disconnect" -> {
                         if (workerRunning) {
                             result.error("VPN_BUSY", "កំពុងដំណើរការ...", null)
@@ -125,6 +106,7 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+
                     "pingHost" -> {
                         val host = call.argument<String>("host") ?: ""
                         thread(name = "osja-ping") {
@@ -132,15 +114,51 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.success(latency) }
                         }
                     }
+
                     "backendVersion" -> {
                         thread {
-                            val version = try { backend.version } catch (_: Exception) { "wireguard-go" }
+                            val version = try {
+                                backend.version
+                            } catch (_: Exception) {
+                                "wireguard-go"
+                            }
                             runOnUiThread { result.success(version) }
                         }
                     }
+
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode != vpnPermissionRequestCode) return
+
+        val result = pendingResult
+        val config = pendingConfig
+        val tunnel = pendingTunnel
+        clearPendingPermission()
+
+        if (result == null) return
+
+        if (resultCode == Activity.RESULT_OK && config != null && tunnel != null) {
+            bringTunnelUp(tunnel, config, result)
+        } else {
+            result.error(
+                "VPN_PERMISSION_DENIED",
+                "សិទ្ធិ VPN ត្រូវបានបដិសេធ / VPN permission was denied.",
+                null
+            )
+        }
+    }
+
+    private fun clearPendingPermission() {
+        pendingResult = null
+        pendingConfig = null
+        pendingTunnel = null
     }
 
     private fun bringTunnelUp(tunnel: SimpleTunnel, config: Config, result: MethodChannel.Result) {
@@ -149,7 +167,10 @@ class MainActivity : FlutterActivity() {
             try {
                 activeTunnel?.let { old ->
                     if (old.name != tunnel.name) {
-                        try { backend.setState(old, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                        try {
+                            backend.setState(old, Tunnel.State.DOWN, null)
+                        } catch (_: Exception) {
+                        }
                     }
                 }
                 val state = backend.setState(tunnel, Tunnel.State.UP, config)
@@ -201,7 +222,11 @@ class MainActivity : FlutterActivity() {
                 "lastHandshake" to 0L
             )
         }
-        val stats = try { backend.getStatistics(tunnel) } catch (_: Exception) { null }
+        val stats = try {
+            backend.getStatistics(tunnel)
+        } catch (_: Exception) {
+            null
+        }
         var lastHandshake = 0L
         if (stats != null) {
             for (key in stats.peers()) {
@@ -226,7 +251,7 @@ class MainActivity : FlutterActivity() {
             val process = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "2", host)
                 .redirectErrorStream(true)
                 .start()
-            val finished = process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            val finished = process.waitFor(3, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 return null
@@ -248,7 +273,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         pendingResult?.error("ACTIVITY_DESTROYED", "Activity destroyed during permission request", null)
-        pendingResult = null
+        clearPendingPermission()
         super.onDestroy()
     }
 
