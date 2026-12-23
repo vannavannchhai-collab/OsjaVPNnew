@@ -18,7 +18,9 @@ import hashlib
 import io
 import os
 import re
-import sys
+import shutil
+import subprocess
+import urllib.request
 import uuid
 import zipfile
 
@@ -50,15 +52,32 @@ class Ids:
 
     def get(self, key: str) -> str:
         if key not in self._map:
-            # Use sha1-derived hex, deterministic across runs.
-            import hashlib
-
-            digest = hashlib.sha1(f"osjavpn:{key}".encode()).hexdigest().upper()[:24]
+            digest = hashlib.sha1(f"osjavpn:{key}".encode("utf-8")).hexdigest().upper()[:24]
             self._map[key] = digest
         return self._map[key]
 
 
 IDS = Ids()
+
+
+def normalize_pbxproj_bytes(raw: bytes) -> str:
+    """Strip BOM/leading noise so // !$*UTF8*$! is always at line 1."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raw = raw.decode("utf-16").encode("utf-8")
+
+    marker = b"// !$*UTF8*$!"
+    idx = raw.find(marker)
+    if idx > 0:
+        raw = raw[idx:]
+
+    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.startswith("// !$*UTF8*$!"):
+        raise RuntimeError("project.pbxproj missing // !$*UTF8*$! header")
+    if not text.endswith("\n"):
+        text += "\n"
+    return text
 
 
 def insert_before_section_end(text: str, section: str, block: str) -> str:
@@ -84,9 +103,9 @@ def add_to_list_field(body: str, field: str, line: str) -> str:
     pattern = re.compile(rf"({re.escape(field)} = \(\n)(.*?)(\t\t\t\);)", re.DOTALL)
     m = pattern.search(body)
     if not m:
-        # create field before productName or closing
         return body + f"\n\t\t\t{field} = (\n\t\t\t\t{line}\n\t\t\t);"
-    if line.split(" ")[0] in m.group(2):
+    obj_token = line.split(" ")[0]
+    if re.search(rf"\b{re.escape(obj_token)}\b", m.group(2)):
         return body
     return body[: m.start(2)] + m.group(2) + "\t\t\t\t" + line + "\n" + body[m.end(2) :]
 
@@ -95,7 +114,6 @@ def set_build_setting(body: str, key: str, value_repr: str) -> str:
     pattern = re.compile(rf"(\t\t\t\t{re.escape(key)}(?:\[[^\]]+\])? = )([^;]*)(;)")
     if pattern.search(body):
         return pattern.sub(lambda m: f"{m.group(1)}{value_repr}{m.group(3)}", body, count=1)
-    # insert inside buildSettings dictionary
     marker = "buildSettings = {\n"
     if marker not in body:
         raise RuntimeError("buildSettings block missing")
@@ -111,9 +129,10 @@ def update_entitlements(bundle_id: str) -> None:
         path = os.path.join(ROOT, rel)
         if not os.path.exists(path):
             continue
-        content = open(path, "r", encoding="utf-8").read()
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
         content = re.sub(r"group\.[A-Za-z0-9_.-]+", f"group.{bundle_id}", content)
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
 
 
@@ -123,8 +142,6 @@ def fetch_xray_framework() -> None:
         print("XRay.xcframework already present, skipping download.")
         return
     print("Downloading XRay.xcframework ...")
-    import urllib.request
-
     os.makedirs(os.path.dirname(XRAY_FW_DIR), exist_ok=True)
     with urllib.request.urlopen(XRAY_FW_URL, timeout=180) as resp:
         data = resp.read()
@@ -146,14 +163,25 @@ def fix_bundle_ids(text: str, bundle_id: str) -> str:
         ("Runner", bundle_id, True),
         ("RunnerTests", f"{bundle_id}.RunnerTests", False),
     ]:
-        tm = re.search(rf"(\w{{24}})[^\n]*= \{{\s*\n\s*isa = PBXNativeTarget;(?:(?!\n\t\t\}};).)*?name = {target_name};", text, re.DOTALL)
+        tm = re.search(
+            rf"(\w{{24}})[^\n]*= \{{\s*\n\s*isa = PBXNativeTarget;(?:(?!\n\t\t\}};).)*?name = {target_name};",
+            text,
+            re.DOTALL,
+        )
         if not tm:
             continue
         tid = tm.group(1)
-        tblock = re.search(rf"\t\t{tid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
-        clid = re.search(r"buildConfigurationList = (\w{24})", tblock).group(1)
-        clbody = re.search(rf"\t\t{clid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
-        cids = re.findall(r"(\w{24}) /\*", clbody)
+        tblock_m = re.search(rf"\t\t{tid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL)
+        if not tblock_m:
+            continue
+        clid_m = re.search(r"buildConfigurationList = (\w{24})", tblock_m.group(1))
+        if not clid_m:
+            continue
+        clid = clid_m.group(1)
+        clbody_m = re.search(rf"\t\t{clid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL)
+        if not clbody_m:
+            continue
+        cids = re.findall(r"(\w{24}) /\*", clbody_m.group(1))
         for cid in cids:
             def apply(b, bid=target_bid, ent=add_ent):
                 b = set_build_setting(b, "PRODUCT_BUNDLE_IDENTIFIER", bid)
@@ -162,6 +190,7 @@ def fix_bundle_ids(text: str, bundle_id: str) -> str:
                 else:
                     b = re.sub(r"\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = [^;]+;", "", b)
                 return b
+
             text = replace_block_for_id(text, cid, apply)
     return text
 
@@ -176,10 +205,16 @@ def update_extension_bundle_ids(text: str, target_name: str, ext_bundle_id: str)
     if not ext_target_m:
         return text
     ext_tid = ext_target_m.group(1)
-    ext_block = re.search(rf"\t\t{ext_tid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
-    ext_cl = re.search(r"buildConfigurationList = (\w{24})", ext_block).group(1)
-    ext_cl_body = re.search(rf"\t\t{ext_cl}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL).group(1)
-    cids = re.findall(r"\t\t\t\t(\w{24}) /\*", ext_cl_body)
+    ext_block_m = re.search(rf"\t\t{ext_tid}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL)
+    if not ext_block_m:
+        return text
+    ext_cl_m = re.search(r"buildConfigurationList = (\w{24})", ext_block_m.group(1))
+    if not ext_cl_m:
+        return text
+    ext_cl_body_m = re.search(rf"\t\t{ext_cl_m.group(1)}[^\n]*= \{{(.*?)\n\t\t\}};", text, re.DOTALL)
+    if not ext_cl_body_m:
+        return text
+    cids = re.findall(r"\t\t\t\t(\w{24}) /\*", ext_cl_body_m.group(1))
     for cid in cids:
         text = replace_block_for_id(
             text, cid, lambda b: set_build_setting(b, "PRODUCT_BUNDLE_IDENTIFIER", ext_bundle_id)
@@ -188,8 +223,11 @@ def update_extension_bundle_ids(text: str, target_name: str, ext_bundle_id: str)
 
 
 def native_target_exists(text: str, name: str) -> bool:
-    section = text[text.find("/* Begin PBXNativeTarget section */"): text.find("/* End PBXNativeTarget section */")]
-    return f"name = {name};" in section
+    begin = text.find("/* Begin PBXNativeTarget section */")
+    end = text.find("/* End PBXNativeTarget section */")
+    if begin == -1 or end == -1:
+        return False
+    return f"name = {name};" in text[begin:end]
 
 
 def create_xray_tunnel(
@@ -204,7 +242,6 @@ def create_xray_tunnel(
     build_files = []
     file_refs = []
 
-    # --- PacketTunnelProvider.swift (single source file) ---
     fr_swift = IDS.get("xray:fr:PacketTunnelProvider.swift")
     bf_swift = IDS.get("xray:bf:PacketTunnelProvider.swift")
     file_refs.append(
@@ -214,7 +251,6 @@ def create_xray_tunnel(
         f"\t\t{bf_swift} /* PacketTunnelProvider.swift in Sources */ = {{isa = PBXBuildFile; fileRef = {fr_swift} /* PacketTunnelProvider.swift */; }};"
     )
 
-    # --- Info.plist + entitlements refs (not compiled, just listed) ---
     extra_children = []
     for fname, ftype in [
         ("Info.plist", "text.plist.xml"),
@@ -226,7 +262,6 @@ def create_xray_tunnel(
         )
         extra_children.append(f"{fr} /* {fname} */")
 
-    # --- XRay.xcframework (static Xray core) ---
     fr_xray = IDS.get("xray:fr:XRay.xcframework")
     bf_xray = IDS.get("xray:bf:XRay.xcframework")
     file_refs.append(
@@ -236,7 +271,6 @@ def create_xray_tunnel(
         f"\t\t{bf_xray} /* XRay.xcframework in Frameworks */ = {{isa = PBXBuildFile; fileRef = {fr_xray} /* XRay.xcframework */; }};"
     )
 
-    # --- libresolv.tbd (required by the Xray core) ---
     fr_resolv = IDS.get("xray:fr:libresolv.tbd")
     bf_resolv = IDS.get("xray:bf:libresolv.tbd")
     file_refs.append(
@@ -246,7 +280,6 @@ def create_xray_tunnel(
         f"\t\t{bf_resolv} /* libresolv.tbd in Frameworks */ = {{isa = PBXBuildFile; fileRef = {fr_resolv} /* libresolv.tbd */; }};"
     )
 
-    # --- NetworkExtension.framework (reuse the PacketTunnel file ref if present) ---
     ne_marker = re.search(r"(\w{24}) /\* NetworkExtension\.framework \*/ = \{isa = PBXFileReference", text)
     if ne_marker:
         fr_ne = ne_marker.group(1)
@@ -260,13 +293,11 @@ def create_xray_tunnel(
         f"\t\t{bf_ne} /* NetworkExtension.framework in Frameworks */ = {{isa = PBXBuildFile; fileRef = {fr_ne} /* NetworkExtension.framework */; }};"
     )
 
-    # --- Product reference ---
     product_ref = IDS.get("xray:product:XrayTunnel.appex")
     file_refs.append(
         f'\t\t{product_ref} /* XrayTunnel.appex */ = {{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = XrayTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; }};'
     )
 
-    # --- Embed the appex into Runner (same "Embed App Extensions" phase) ---
     embed_bf = IDS.get("xray:bf:embed:XrayTunnel.appex")
     build_files.append(
         f"\t\t{embed_bf} /* XrayTunnel.appex in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {product_ref} /* XrayTunnel.appex */; settings = {{ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersFromCopy, ); }}; }};"
@@ -278,7 +309,6 @@ def create_xray_tunnel(
         lambda b: add_to_list_field(b, "files", f"{embed_bf} /* XrayTunnel.appex in Embed App Extensions */,"),
     )
 
-    # --- Build phases for the extension ---
     sources_phase_id = IDS.get("xray:phase:sources")
     frameworks_phase_id = IDS.get("xray:phase:frameworks")
     resources_phase_id = IDS.get("xray:phase:resources")
@@ -320,7 +350,6 @@ def create_xray_tunnel(
     ]:
         text = insert_before_section_end(text, section, block.strip("\n") + "\n")
 
-    # --- Build configurations ---
     debug_xcconfig_m = re.search(r"(\w{24}) /\* Debug\.xcconfig \*/ = \{isa = PBXFileReference", text)
     release_xcconfig_m = re.search(r"(\w{24}) /\* Release\.xcconfig \*/ = \{isa = PBXFileReference", text)
     debug_xcconfig = debug_xcconfig_m.group(1) if debug_xcconfig_m else None
@@ -385,7 +414,6 @@ def create_xray_tunnel(
 \t\t}};
 """
 
-    # --- Swift Package Manager: Tun2SocksKit ---
     pkg_ref_id = IDS.get("xray:pkgref:Tun2SocksKit")
     pkg_dep_id = IDS.get("xray:pkgdep:Tun2SocksKit")
     spm_sections = f"""
@@ -414,7 +442,6 @@ def create_xray_tunnel(
             raise RuntimeError("PBXProject section end marker missing")
         text = text.replace(marker, marker + "\n" + spm_sections.strip("\n") + "\n", 1)
 
-    # --- Native target ---
     ext_target_id = IDS.get("xray:target:XrayTunnel")
     ext_target_block = f"""
 \t\t{ext_target_id} /* XrayTunnel */ = {{
@@ -458,7 +485,6 @@ def create_xray_tunnel(
 \t\t}};
 """
 
-    # --- Group ---
     xray_group_id = IDS.get("xray:grp:XrayTunnel")
     groups_block = f"""
 \t\t{xray_group_id} /* XrayTunnel */ = {{
@@ -473,7 +499,6 @@ def create_xray_tunnel(
 \t\t}};
 """
 
-    # --- Insert object sections ---
     text = insert_before_section_end(text, "PBXBuildFile", "\n".join(build_files) + "\n")
     text = insert_before_section_end(text, "PBXFileReference", "\n".join(file_refs) + "\n")
     text = insert_before_section_end(text, "PBXGroup", groups_block.strip("\n") + "\n")
@@ -484,14 +509,25 @@ def create_xray_tunnel(
     if "/* Begin PBXTargetDependency section */" in text:
         text = insert_before_section_end(text, "PBXTargetDependency", dep_block.strip("\n") + "\n")
     else:
-        text = text.replace("/* End PBXNativeTarget section */", "/* End PBXNativeTarget section */\n\n/* Begin PBXTargetDependency section */\n" + dep_block.strip("\n") + "\n/* End PBXTargetDependency section */", 1)
+        text = text.replace(
+            "/* End PBXNativeTarget section */",
+            "/* End PBXNativeTarget section */\n\n/* Begin PBXTargetDependency section */\n"
+            + dep_block.strip("\n")
+            + "\n/* End PBXTargetDependency section */",
+            1,
+        )
 
     if "/* Begin PBXContainerItemProxy section */" in text:
         text = insert_before_section_end(text, "PBXContainerItemProxy", proxy_block.strip("\n") + "\n")
     else:
-        text = text.replace("/* End PBXBuildFile section */", "/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n" + proxy_block.strip("\n") + "\n/* End PBXContainerItemProxy section */", 1)
+        text = text.replace(
+            "/* End PBXBuildFile section */",
+            "/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n"
+            + proxy_block.strip("\n")
+            + "\n/* End PBXContainerItemProxy section */",
+            1,
+        )
 
-    # --- Wire groups, project targets, SPM, Runner dependency ---
     text = replace_block_for_id(
         text, main_group_id, lambda b: add_to_list_field(b, "children", f"{xray_group_id} /* XrayTunnel */,")
     )
@@ -512,65 +548,6 @@ def create_xray_tunnel(
     return text
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--bundle-id", default=os.environ.get("IOS_BUNDLE_ID", "com.osjavpn.app"))
-    parser.add_argument(
-        "--skip-framework-fetch",
-        action="store_true",
-        help="Do not download XRay.xcframework (e.g. offline runs).",
-    )
-    args = parser.parse_args()
-    bundle_id = args.bundle_id.strip()
-    ext_bundle_id = f"{bundle_id}.PacketTunnel"
-    xray_bundle_id = f"{bundle_id}.XrayTunnel"
-
-    update_entitlements(bundle_id)
-    if not args.skip_framework_fetch:
-        fetch_xray_framework()
-
-    text = open(PBXPROJ_PATH, "r", encoding="utf-8").read()
-    if not text.endswith("\n"):
-        text += "\n"
-
-    # Locate Runner target + groups
-    runner_target_id_m = re.search(
-        r"(\w{24}) /\* Runner \*/ = \{\s*\n\s*isa = PBXNativeTarget;", text
-    )
-    if not runner_target_id_m:
-        raise RuntimeError("Runner native target not found")
-    runner_target_id = runner_target_id_m.group(1)
-    main_group_id = re.search(r"mainGroup = (\w{24})", text).group(1)
-    products_group_id = re.search(r"productRefGroup = (\w{24})", text).group(1)
-    root_obj_id = re.search(r"rootObject = (\w{24})", text).group(1)
-
-    text = fix_bundle_ids(text, bundle_id)
-
-    # ---------------- PacketTunnel (WireGuard) ----------------
-    if native_target_exists(text, "PacketTunnel"):
-        text = update_extension_bundle_ids(text, "PacketTunnel", ext_bundle_id)
-        print(f"PacketTunnel target already present, updated to {ext_bundle_id}")
-    else:
-        text = create_packet_tunnel(text, ext_bundle_id, bundle_id, runner_target_id, root_obj_id, main_group_id, products_group_id)
-
-    # ---------------- XrayTunnel (VLESS) ----------------
-    if native_target_exists(text, "XrayTunnel"):
-        text = update_extension_bundle_ids(text, "XrayTunnel", xray_bundle_id)
-        print(f"XrayTunnel target already present, updated to {xray_bundle_id}")
-    else:
-        text = create_xray_tunnel(text, xray_bundle_id, runner_target_id, root_obj_id, main_group_id, products_group_id)
-        print(f"Added XrayTunnel target ({xray_bundle_id}) to Runner.xcodeproj successfully.")
-
-    # Sanity check: balanced braces and no duplicate object IDs
-    if text.count("{") != text.count("}"):
-        raise RuntimeError("Unbalanced braces after patching pbxproj")
-    ids_list = re.findall(r"\n\t\t(\w{24})[^\n]*= \{", text)
-    if len(ids_list) != len(set(ids_list)):
-        raise RuntimeError("Duplicate PBX object IDs found")
-
-    open(PBXPROJ_PATH, "w", encoding="utf-8").write(text)
-
-
 def create_packet_tunnel(
     text: str,
     ext_bundle_id: str,
@@ -580,8 +557,7 @@ def create_packet_tunnel(
     main_group_id: str,
     products_group_id: str,
 ) -> str:
-    """Create the WireGuard PacketTunnel target (unchanged original logic)."""
-    # ---------------- Create all objects ----------------
+    """Create the WireGuard PacketTunnel target."""
     pt_dir = os.path.join(ROOT, "ios", "PacketTunnel")
     root_sources = sorted(["PacketTunnelProvider.swift", "WgQuickParser.swift"])
     kit_sources = sorted(
@@ -602,27 +578,23 @@ def create_packet_tunnel(
         ftype = "sourcecode.swift" if src.endswith(".swift") else "sourcecode.c.c"
         build_files.append(f"\t\t{bf} /* {fname} in Sources */ = {{isa = PBXBuildFile; fileRef = {fr} /* {fname} */; }};")
         file_refs.append(
-            f"\t\t{fr} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = {fname}; sourceTree = \"<group>\"; }};"
+            f'\t\t{fr} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = {fname}; sourceTree = "<group>"; }};'
         )
         source_entries.append(f"{bf} /* {fname} in Sources */")
 
-    # Groups (paths relative to PacketTunnel group for children, PacketTunnel group itself path = PacketTunnel)
     root_fr_ids = []
     for f in root_sources:
         fname = os.path.basename(f)
         root_fr_ids.append(f"{IDS.get(f'fr:{f}')} /* {fname} */")
 
-    # Info.plist, entitlements, bridging header refs
-    extra_refs = {}
     for fname, ftype in [
         ("Info.plist", "text.plist.xml"),
         ("PacketTunnel.entitlements", "text.plist.entitlements"),
         ("PacketTunnel-Bridging-Header.h", "sourcecode.c.h"),
     ]:
         fr = IDS.get(f"fr:{fname}")
-        extra_refs[fname] = fr
         file_refs.append(
-            f"\t\t{fr} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = {fname}; sourceTree = \"<group>\"; }};"
+            f'\t\t{fr} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = {fname}; sourceTree = "<group>"; }};'
         )
         root_fr_ids.append(f"{fr} /* {fname} */")
 
@@ -630,19 +602,12 @@ def create_packet_tunnel(
     kitc_group_id = IDS.get("grp:WireGuardKitC")
     packet_group_id = IDS.get("grp:PacketTunnel")
 
-    kit_children = []
-    for src in kit_sources:
-        fname = os.path.basename(src)
-        kit_children.append(f"{IDS.get(f'fr:{src}')} /* {fname} */")
-
-    kitc_children = []
-    for src in c_sources:
-        fname = os.path.basename(src)
-        kitc_children.append(f"{IDS.get(f'fr:{src}')} /* {fname} */")
+    kit_children = [f"{IDS.get(f'fr:{src}')} /* {os.path.basename(src)} */" for src in kit_sources]
+    kitc_children = [f"{IDS.get(f'fr:{src}')} /* {os.path.basename(src)} */" for src in c_sources]
     for h in ["key.h", "x25519.h", "WireGuardKitC.h"]:
         fr = IDS.get(f"fr:{h}")
         file_refs.append(
-            f"\t\t{fr} /* {h} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = {h}; sourceTree = \"<group>\"; }};"
+            f'\t\t{fr} /* {h} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = {h}; sourceTree = "<group>"; }};'
         )
         kitc_children.append(f"{fr} /* {h} */")
 
@@ -675,7 +640,6 @@ def create_packet_tunnel(
 \t\t}};
 """
 
-    # Framework reference
     ne_fr = IDS.get("fr:NetworkExtension.framework")
     ne_bf = IDS.get("bf:NetworkExtension.framework")
     file_refs.append(
@@ -685,13 +649,11 @@ def create_packet_tunnel(
         f"\t\t{ne_bf} /* NetworkExtension.framework in Frameworks */ = {{isa = PBXBuildFile; fileRef = {ne_fr} /* NetworkExtension.framework */; }};"
     )
 
-    # Product reference for extension
     product_ref = IDS.get("product:PacketTunnel.appex")
     file_refs.append(
         f'\t\t{product_ref} /* PacketTunnel.appex */ = {{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; }};'
     )
 
-    # Embed App Extensions build file & phase
     embed_bf = IDS.get("bf:embed:PacketTunnel.appex")
     build_files.append(
         f"\t\t{embed_bf} /* PacketTunnel.appex in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {product_ref} /* PacketTunnel.appex */; settings = {{ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersFromCopy, ); }}; }};"
@@ -711,7 +673,6 @@ def create_packet_tunnel(
 \t\t}};
 """
 
-    # Sources / Frameworks / Resources / ShellScript phases
     sources_phase_id = IDS.get("phase:sources")
     frameworks_phase_id = IDS.get("phase:frameworks")
     resources_phase_id = IDS.get("phase:resources")
@@ -774,7 +735,6 @@ def create_packet_tunnel(
 \t\t}};
 """
 
-    # Build configurations for extension (Debug, Release, Profile)
     debug_xcconfig_m = re.search(r"(\w{24}) /\* Debug\.xcconfig \*/ = \{isa = PBXFileReference", text)
     release_xcconfig_m = re.search(r"(\w{24}) /\* Release\.xcconfig \*/ = \{isa = PBXFileReference", text)
     debug_xcconfig = debug_xcconfig_m.group(1) if debug_xcconfig_m else None
@@ -894,7 +854,6 @@ def create_packet_tunnel(
 \t\t}};
 """
 
-    # Insert sections
     text = insert_before_section_end(text, "PBXBuildFile", "\n".join(build_files) + "\n")
     text = insert_before_section_end(text, "PBXFileReference", "\n".join(file_refs) + "\n")
     text = insert_before_section_end(text, "PBXGroup", groups_block.strip("\n") + "\n")
@@ -910,27 +869,34 @@ def create_packet_tunnel(
     if "/* Begin PBXTargetDependency section */" in text:
         text = insert_before_section_end(text, "PBXTargetDependency", dep_block.strip("\n") + "\n")
     else:
-        text = text.replace("/* End PBXNativeTarget section */", "/* End PBXNativeTarget section */\n\n/* Begin PBXTargetDependency section */\n" + dep_block.strip("\n") + "\n/* End PBXTargetDependency section */", 1)
+        text = text.replace(
+            "/* End PBXNativeTarget section */",
+            "/* End PBXNativeTarget section */\n\n/* Begin PBXTargetDependency section */\n"
+            + dep_block.strip("\n")
+            + "\n/* End PBXTargetDependency section */",
+            1,
+        )
 
     if "/* Begin PBXContainerItemProxy section */" in text:
         text = insert_before_section_end(text, "PBXContainerItemProxy", proxy_block.strip("\n") + "\n")
     else:
-        text = text.replace("/* End PBXBuildFile section */", "/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n" + proxy_block.strip("\n") + "\n/* End PBXContainerItemProxy section */", 1)
+        text = text.replace(
+            "/* End PBXBuildFile section */",
+            "/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n"
+            + proxy_block.strip("\n")
+            + "\n/* End PBXContainerItemProxy section */",
+            1,
+        )
 
-    # Wire groups
     text = replace_block_for_id(
         text, main_group_id, lambda b: add_to_list_field(b, "children", f"{packet_group_id} /* PacketTunnel */,")
     )
     text = replace_block_for_id(
         text, products_group_id, lambda b: add_to_list_field(b, "children", f"{product_ref} /* PacketTunnel.appex */,")
     )
-
-    # Wire project targets and TargetAttributes
     text = replace_block_for_id(
         text, root_obj_id, lambda b: add_to_list_field(b, "targets", f"{ext_target_id} /* PacketTunnel */,")
     )
-
-    # Wire Runner target dependencies + Embed App Extensions phase
     text = replace_block_for_id(
         text,
         runner_target_id,
@@ -943,6 +909,77 @@ def create_packet_tunnel(
 
     print(f"Added PacketTunnel target ({ext_bundle_id}) to Runner.xcodeproj successfully.")
     return text
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bundle-id", default=os.environ.get("IOS_BUNDLE_ID", "com.osjavpn.app"))
+    parser.add_argument(
+        "--skip-framework-fetch",
+        action="store_true",
+        help="Do not download XRay.xcframework (e.g. offline runs).",
+    )
+    args = parser.parse_args()
+    bundle_id = args.bundle_id.strip()
+    ext_bundle_id = f"{bundle_id}.PacketTunnel"
+    xray_bundle_id = f"{bundle_id}.XrayTunnel"
+
+    update_entitlements(bundle_id)
+    if not args.skip_framework_fetch:
+        fetch_xray_framework()
+
+    with open(PBXPROJ_PATH, "rb") as f:
+        raw_pbx = f.read()
+    text = normalize_pbxproj_bytes(raw_pbx)
+
+    runner_target_id_m = re.search(
+        r"(\w{24}) /\* Runner \*/ = \{\s*\n\s*isa = PBXNativeTarget;", text
+    )
+    if not runner_target_id_m:
+        raise RuntimeError("Runner native target not found")
+    runner_target_id = runner_target_id_m.group(1)
+    main_group_id = re.search(r"mainGroup = (\w{24})", text).group(1)
+    products_group_id = re.search(r"productRefGroup = (\w{24})", text).group(1)
+    root_obj_id = re.search(r"rootObject = (\w{24})", text).group(1)
+
+    text = fix_bundle_ids(text, bundle_id)
+
+    if native_target_exists(text, "PacketTunnel"):
+        text = update_extension_bundle_ids(text, "PacketTunnel", ext_bundle_id)
+        print(f"PacketTunnel target already present, updated to {ext_bundle_id}")
+    else:
+        text = create_packet_tunnel(
+            text, ext_bundle_id, bundle_id, runner_target_id, root_obj_id, main_group_id, products_group_id
+        )
+
+    if native_target_exists(text, "XrayTunnel"):
+        text = update_extension_bundle_ids(text, "XrayTunnel", xray_bundle_id)
+        print(f"XrayTunnel target already present, updated to {xray_bundle_id}")
+    else:
+        text = create_xray_tunnel(
+            text, xray_bundle_id, runner_target_id, root_obj_id, main_group_id, products_group_id
+        )
+        print(f"Added XrayTunnel target ({xray_bundle_id}) to Runner.xcodeproj successfully.")
+
+    if text.count("{") != text.count("}"):
+        raise RuntimeError("Unbalanced braces after patching pbxproj")
+    ids_list = re.findall(r"\n\t\t(\w{24})[^\n]*= \{", text)
+    if len(ids_list) != len(set(ids_list)):
+        raise RuntimeError("Duplicate PBX object IDs found")
+
+    backup_path = PBXPROJ_PATH + ".bak"
+    shutil.copy2(PBXPROJ_PATH, backup_path)
+    try:
+        with open(PBXPROJ_PATH, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        if shutil.which("plutil"):
+            subprocess.run(["plutil", "-lint", PBXPROJ_PATH], check=True)
+    except Exception:
+        shutil.move(backup_path, PBXPROJ_PATH)
+        raise
+    else:
+        if os.path.exists(backup_path):
+            os.remove(backup_path)
 
 
 if __name__ == "__main__":
