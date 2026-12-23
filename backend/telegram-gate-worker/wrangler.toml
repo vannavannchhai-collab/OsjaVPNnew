@@ -7,8 +7,8 @@ workers_dev = true
 #   npx wrangler kv namespace create OSJA_KV
 # Then paste the returned id below (and preview_id).
 kv_namespaces = [
-  { binding = "OSJA_KV", id = "80832723872142b1b0d4f700edee68ce", preview_id = "REPLACE_WITH_PREVIEW_KV_ID" }
-]
+  { binding = "OSJA_KV", id = "80832723872142b1b0d4f700edee68ce",}
+  ]
 
 [vars]
 BOT_USERNAME = "@joinbotvpn_bot"
