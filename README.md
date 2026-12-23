@@ -1,6 +1,6 @@
 # OsjaVPN — កម្មវិធី VPN លឿន (VLESS + WireGuard) + បង្ខំចូលគ្រុប Telegram + GitHub Actions Build APK & IPA
 
-OsjaVPN ជាគម្រោងកម្មវិធី **Flutter** សម្រាប់ **Android និង iOS** ដែលមាន UI ស្អាតទំនើប បើកប្ដូរទៅតាមភាសាខ្មែរ/English បាន បន្ថែមសំឡេងពេលចូលប្រើ និងមានប្រព័ន្ធផ្ទៀងផ្ទាត់ Telegram ពិតប្រាកដ។ កម្មវិធីគាំទ្រទាំង **តំណ VLESS (`vless://...`)** តាមរយៈ Xray core ដែលបង្កប់ក្នុងកម្មវិធី (Android) និង **WireGuard** ទាំង Android និង iOS។ វាដាក់បន្ទះដើម្បីដាក់លើ **GitHub** ឱ្យ **GitHub Actions** build APK និង IPA ដោយស្វ័យប្រវត្តិ។
+OsjaVPN ជាគម្រោងកម្មវិធី **Flutter** សម្រាប់ **Android និង iOS** ដែលមាន UI ស្អាតទំនើប បើកប្ដូរទៅតាមភាសាខ្មែរ/English បាន បន្ថែមសំឡេងពេលចូលប្រើ និងមានប្រព័ន្ធផ្ទៀងផ្ទាត់ Telegram ពិតប្រាកដ។ កម្មវិធីគាំទ្រទាំង **តំណ VLESS (`vless://...`)** តាមរយៈ Xray core ដែលបង្កប់ក្នុងកម្មវិធី (**ទាំង Android និង iOS**) និង **WireGuard** ទាំង Android និង iOS។ វាដាក់បន្ទះដើម្បីដាក់លើ **GitHub** ឱ្យ **GitHub Actions** build APK និង IPA ដោយស្វ័យប្រវត្តិ។
 
 ---
 
@@ -15,9 +15,9 @@ OsjaVPN ជាគម្រោងកម្មវិធី **Flutter** សម្�
   - **Bot Token មិនដាក់នៅក្នុង APK/IPA ទេ** (ដាក់ក្នុង Cloudflare Worker Secrets ដែលមិនអាចឆ្លងទៅដល់អ្នកប្រើបាន)។
 - **សំឡេងចូល និងសំឡេងបើក/បិទ VPN** — មានសំឡេងចូល (ពេលផ្ទៀងផ្ទាត់ចូលបាន) សំឡេង Connect និង Disconnect ប្រើជាមួយ `lowLatency` mode ដើម្បីបន្ថែមល្បឿន។ បិទ/បើក និងសាកសំឡេងបានក្នុងផ្ទាំង `ការកំណត់`។
 - **Tunnel VPN ពិតប្រាកដ (VLESS + WireGuard)** —
-  - **VLESS (Android)**៖ ផ្ទុំតំណ `vless://...` ភ្លាមៗ កម្មវិធីបង្កប់ **Xray core** (តាមបណ្ណាល័យ `flutter_v2ray`) ក្នុងកម្មវិធីផ្ទាល់ ដូច្នេះភ្ជាប់បានពិតប្រាកដដោយមិនចាំបាច់កម្មវិធីខាងក្រៅ។ គាំទ្រ TLS, Reality, WebSocket, gRPC, XHTTP និង XTLS-Vision។
+  - **VLESS (Android + iOS)**៖ ផ្ទុំតំណ `vless://...` ភ្លាមៗ កម្មវិធីបង្កប់ **Xray core** (តាមបណ្ណាល័យ `flutter_v2ray_plus`) ក្នុងកម្មវិធីផ្ទាល់ ដូច្នេះភ្ជាប់បានពិតប្រាកដដោយមិនចាំបាច់កម្មវិធីខាងក្រៅ។ គាំទ្រ TLS, Reality, WebSocket, gRPC, XHTTP និង XTLS-Vision។ លើ iOS វាដំណើរការតាម **XrayTunnel Network Extension** (`XrayTunnel.appex`)។
   - **WireGuard**៖ Android ប្រើបណ្ណាល័យផ្លូវការរបស់ WireGuard `com.wireguard.android:tunnel` (`wireguard-go` + Android `VpnService`) ដែលដំណើរការផ្នែក native ហើយល្បឿនខ្ពស់ និងដំណើរការបន្តនៅពេលបិទផ្ទាំងកម្មវិធី។
-  - iOS៖ ប្រើ **Packet Tunnel Network Extension** (`PacketTunnel.appex`) ជាមួយកូដផ្លូវការរបស់ **WireGuardKit** (`wireguard-apple`) ដែលដាក់ទាំងកូដ C/Go bridge ជាមួយគម្រោង ដូច្នេះ GitHub Actions មិនចាំបាច់ទាញ framework ខាងក្រៅស្មុគស្មាញទេ។ (លើ iOS សូមប្រើ WireGuard `.conf` — VLESS ដំណើរការតែលើ Android។)
+  - iOS៖ មាន Network Extension **ពីរ** — `PacketTunnel.appex` (WireGuard ជាមួយកូដផ្លូវការរបស់ **WireGuardKit** ពី `wireguard-apple` ដែលដាក់ទាំង C/Go bridge ក្នុងគម្រោង) និង `XrayTunnel.appex` (VLESS/Xray)។ `scripts/setup_ios_extension.py` បង្កើត/កំណត់ Extension ទាំងពីរ និងទាញ XRay framework ដោយស្វ័យប្រវត្តិពេល build។
 - **មុខងារផ្សេងៗច្រើន (Tools)** —
   - Smart Connect៖ ជ្រើសរើសម៉ាស៊ីនបម្រើដែលមាន Ping ទាបបំផុតដោយស្វ័យប្រវត្តិ។
   - វាស់ល្បឿនអ៊ីនធឺណិតពិត (Speed Test)៖ ទាញទិន្នន័យពិតពី `speed.cloudflare.com` ដើម្បីបង្ហាញ Mbps មធ្យម និង Peak។
@@ -188,7 +188,7 @@ python3 scripts/setup_telegram_bot.py \
 **កំណត់ចំណាំ៖ ម៉ាស៊ីនបម្រើគំរូទាំង 12 (Sample) ត្រូវបានដកចេញពីកម្មវិធីហើយ។** ឥឡូវនេះកម្មវិធីចាប់ផ្ដើមដោយបញ្ជីទទេ ហើយអ្នកប្រើដាក់ម៉ាស៊ីនបម្រើពិតរបស់ខ្លួនដោយខ្លួនឯងតាមរយៈ **តំណ VLESS** ឬ **WireGuard config**។
 
 - **របៀបដាក់ម៉ាស៊ីនបម្រើពិតរបស់អ្នក (មាន 3 វិធី)**៖
-  1. **ផ្ទុំតំណ VLESS (និយមបំផុត — សម្រាប់ Android)**៖ បើកកម្មវិធី -> ផ្ទាំង `ម៉ាស៊ីនបម្រើ` ឬ `ឧបករណ៍` -> ចុចប៊ូតុង **ផ្ទុំតំណ VLESS** -> ផ្ទុំតំណ `vless://...` ពីអ្នកផ្ដល់ជូន VPN របស់អ្នក (អាចផ្ទុំច្រើនតំណម្ដង ម្ដងមួយជួរ) រួចចុច `រក្សាទុក`។ កម្មវិធីនឹងបង្ហាញចំនួនតំណដែលរកឃើញ ហើយបន្ថែមវាទៅបញ្ជីភ្លាមៗ បន្ទាប់មកចុចភ្ជាប់បានដោយផ្ទាល់តាម Xray core ដែលបង្កប់ក្នុងកម្មវិធី (គ្មានកម្មវិធីខាងក្រៅ)។ គាំទ្រ TLS, Reality, WebSocket, gRPC និង XTLS-Vision។
+  1. **ផ្ទុំតំណ VLESS (និយមបំផុត — ដំណើរការទាំង Android និង iOS)**៖ បើកកម្មវិធី -> ផ្ទាំង `ម៉ាស៊ីនបម្រើ` ឬ `ឧបករណ៍` -> ចុចប៊ូតុង **ផ្ទុំតំណ VLESS** -> ផ្ទុំតំណ `vless://...` ពីអ្នកផ្ដល់ជូន VPN របស់អ្នក (អាចផ្ទុំច្រើនតំណម្ដង ម្ដងមួយជួរ) រួចចុច `រក្សាទុក`។ កម្មវិធីនឹងបង្ហាញចំនួនតំណដែលរកឃើញ ហើយបន្ថែមវាទៅបញ្ជីភ្លាមៗ បន្ទាប់មកចុចភ្ជាប់បានដោយផ្ទាល់តាម Xray core ដែលបង្កប់ក្នុងកម្មវិធី (គ្មានកម្មវិធីខាងក្រៅ)។ គាំទ្រ TLS, Reality, WebSocket, gRPC និង XTLS-Vision។ នៅលើ iOS ការភ្ជាប់ VLESS ដំណើរការតាម XrayTunnel Extension ដែលបង្កប់ក្នុងកម្មវិធី (ត្រូវការ Sign IPA ជាមួយ App Group + Network Extension ត្រឹមត្រូវ — សូមមើលផ្នែក iOS)។
   2. **Import ឯកសារ `.conf` (WireGuard — ដំណើរការទាំង Android និង iOS)**៖ បើកកម្មវិធី -> ផ្ទាំង Tools ឬ Servers -> ចុច `ជ្រើសឯកសារ .conf` ហើយជ្រើសឯកសារ config ពីអ្នកផ្ដល់ជូន VPN (WireGuard `.conf`) ឬផ្ទុំអក្សរ Config ដោយផ្ទាល់ក្នុងប្រអប់ផ្ទុំក៏បាន។
   3. **បញ្ចូលបញ្ជី Server តាមអ៊ីនធឺណិតសម្រាប់អ្នកទាំងអស់ (Owner update)**៖ ដាក់ឯកសារ JSON ដូចទម្រង់ `assets/servers.json` ទៅដាក់នៅលើ GitHub Raw (ឧ. `https://raw.githubusercontent.com/USERNAME/OsjaVPN/main/assets/servers.json`) រួចដាក់ URL នោះក្នុង GitHub Variable `OSJA_SERVERS_URL` ឬក្នុងផ្ទាំង Settings របស់កម្មវិធី។ អ្នកប្រើទាំងអស់ទទួលបានបញ្ជីម៉ាស៊ីនបម្រើថ្មីដោយមិនចាំបាច់ដាក់កម្មវិធីថ្មីទៀតទេ! ធាតុ VLESS ក្នុងបញ្ជីអាចសរសេរជាទម្រង់ខាងក្រោម៖
 
@@ -237,11 +237,12 @@ GitHub Actions បង្កើតឯកសារ **`OsjaVPN-ios-unsigned.ipa`** 
 
 - **ជម្រើសសម្រាប់សាកល្បង (Free Apple ID)**៖ ប្រើកម្មវិធីដូចជា **Sideloadly** ឬ **AltStore** ដើម្បីដាក់ស្នាម និងដំឡើងលើទូរស័ព្ទ។
   ⚠️ **ចំណាំសំខាន់៖** គណនី Apple ID ដែលមិនបានជាវអាចមិនអនុញ្ញាតឱ្យដំណើរការមុខងារ **Network Extension (Packet Tunnel VPN)** បានទេ (អាចដំឡើងកម្មវិធីបាន ប៉ុន្តែពេលចុចភ្ជាប់ VPN វានឹងទារសិទ្ធិ/បរាជ័យដោយសារ Entitlement)។ ហើយគណនីឥតគិតថ្លៃត្រូវដាក់ស្នាមថ្មីរាល់ 7 ថ្ងៃ។
-- **សម្រាប់ដំណើរការពិតប្រាកដ និងចែកឱ្យអ្នកប្រើជាទូទៅ៖** អ្នកត្រូវមានគណនី **Apple Developer Program (99 ដុល្លារ/ឆ្នាំ)** ហើយបើកសមត្ថភាព **Network Extensions (`packet-tunnel-provider`)** និង **App Groups (`group.com.osjavpn.app`)** នៅលើ App ID ទាំងពីរ៖
+- **សម្រាប់ដំណើរការពិតប្រាកដ និងចែកឱ្យអ្នកប្រើជាទូទៅ៖** អ្នកត្រូវមានគណនី **Apple Developer Program (99 ដុល្លារ/ឆ្នាំ)** ហើយបើកសមត្ថភាព **Network Extensions (`packet-tunnel-provider`)** និង **App Groups (`group.com.osjavpn.app`)** នៅលើ App ID ទាំងបី៖
   - `com.osjavpn.app` (កម្មវិធីធំ)
-  - `com.osjavpn.app.PacketTunnel` (ផ្នែក Tunnel Extension)
-  បន្ទាប់មកយក `.mobileprovision` និង `.p12` ទាំងពីរទៅដាក់ស្នាមឯកសារ `OsjaVPN-ios-unsigned.ipa` តាមឧបករណ៍ដូចជា **fastlane resign / iResign / Xcode Organizer / Sideloadly (ជ្រើស Team ជាផ្នែក Developer)** ឬ Ad Hoc distribution សម្រាប់ឧបករណ៍ដែលបានដាក់ UDID។
-- បើអ្នកដាក់ `IOS_BUNDLE_ID` ផ្សេងក្នុង workflow សូមកំណត់ថា App Group ក្នុង entitlements ត្រូវផ្ទាប់ជាមួយគ្នា (`scripts/setup_ios_extension.py` ផ្លាស់ប្ដូរឱ្យដោយស្វ័យប្រវត្តិពេល build)។
+  - `com.osjavpn.app.PacketTunnel` (ផ្នែក Tunnel Extension — WireGuard)
+  - `com.osjavpn.app.XrayTunnel` (ផ្នែក Tunnel Extension — VLESS/Xray)
+  បន្ទាប់មកយក `.mobileprovision` និង `.p12` ទាំងអស់ទៅដាក់ស្នាមឯកសារ `OsjaVPN-ios-unsigned.ipa` តាមឧបករណ៍ដូចជា **fastlane resign / iResign / Xcode Organizer / Sideloadly (ជ្រើស Team ជាផ្នែក Developer)** ឬ Ad Hoc distribution សម្រាប់ឧបករណ៍ដែលបានដាក់ UDID។
+- បើអ្នកដាក់ `IOS_BUNDLE_ID` ផ្សេងក្នុង workflow សូមកំណត់ថា App Group ក្នុង entitlements ត្រូវផ្ទាប់ជាមួយគ្នា (`scripts/setup_ios_extension.py` ផ្លាស់ប្ដូរ Bundle ID និង App Group ឱ្យដោយស្វ័យប្រវត្តិពេល build រួមទាំងទាញ **XRay.xcframework** សម្រាប់ Extension VLESS ដោយស្វ័យប្រវត្តិផងដែរ)។
 
 ---
 
@@ -266,7 +267,7 @@ flutter build apk --release --split-per-abi
 
 # Build iOS (លើ macOS មាន Xcode និង Go ប៉ុណ្ណោះ)
 # ស្គ្រីបនេះភ្ជាប់ PacketTunnel target ក្នុង Xcode project (ដំណើរការបានច្រើនដងដោយមិនខូច)
-python3 scripts/setup_ios_extension.py --bundle-id com.osjavpn.app
+python3 scripts/setup_ios_extension.py --bundle-id com.osjavpn.app   # បង្កើត/កំណត់ Extension ទាំងពីរ + ទាញ XRay.xcframework
 
 # Build xcarchive ដែលមិនទាន់ដាក់ស្នាម
 flutter build ipa --no-codesign --release
@@ -293,7 +294,7 @@ flutter build ipa --no-codesign --release
 ឆ្លើយ៖ ពិនិត្យថា Webhook ភ្ជាប់ហើយដោយបើក `https://api.telegram.org/bot<TOKEN>/getWebhookInfo` មើលផ្នែក `url` ត្រូវជា `...workers.dev/webhook/telegram` និង `last_error_message` មិនមានកំហុស។ បើ Webhook មិនទាន់ដាក់ សូមដំណើរការស្គ្រីប `python3 scripts/setup_telegram_bot.py` នៅជំហានទី 4។ ឬចុចប៊ូតុង **"ពិនិត្យឡើងវិញឥឡូវនេះ"** ក្នុងកម្មវិធី។
 
 **សួរ៖ APK ភ្ជាប់ជោគជ័យ ប៉ុន្តែអ្នកប្រើទាញទិន្នន័យមិនបាន?**
-ឆ្លើយ៖ ពិនិត្យថា (១) តំណ VLESS ឬ Config WireGuard ដែលផ្ទុំចូលនៅតែមានសុពលភាព (សាកល្បងបើកលើកម្មវិធីផ្លូវការដូចជា v2rayNG ឬ WireGuard ផ្លូវការមើល) និង (២) តំណ VLESS ដំណើរការតែលើ Android ប៉ុណ្ណោះ — នៅលើ iOS សូមប្រើ WireGuard `.conf` ជំនួស។
+ឆ្លើយ៖ ពិនិត្យថា (១) តំណ VLESS ឬ Config WireGuard ដែលផ្ទុំចូលនៅតែមានសុពលភាព (សាកល្បងបើកលើកម្មវិធីផ្លូវការដូចជា v2rayNG ឬ WireGuard ផ្លូវការមើល)។ លើ iOS ការភ្ជាប់ VLESS ត្រូវការ IPA ដែលបាន Sign ជាមួយសិទ្ធិ Network Extension + App Group ត្រឹមត្រូវ (សូមមើលផ្នែក iOS)។
 
 **សួរ៖ ម៉ាស៊ីនបម្រើក្នុងកម្មវិធីមិនមានតំបន់របស់ខ្ញុំ?**
 ឆ្លើយ៖ ផ្ទុំតំណ VLESS របស់តំបន់នោះចូលដោយផ្ទាល់ ឬបង្កើតឯកសារ JSON ផ្ទាល់ខ្លួន (គាំទ្រទាំងធាតុ VLESS និង WireGuard) ហើយដាក់ក្នុង GitHub Raw រួចដាក់តំណភ្ជាប់នោះក្នុង Settings ឬ Variable `OSJA_SERVERS_URL`។
@@ -302,4 +303,4 @@ flutter build ipa --no-codesign --release
 
 ## អាជ្ញាបណ្ណ
 
-គម្រោងប្រើបណ្ណាល័យកូដបើកចំហដូចខាងក្រោម៖ **flutter_v2ray** (MIT) ដែលបង្កប់ **Xray core** (Mozilla Public License 2.0) សម្រាប់ tunnel VLESS លើ Android រួមទាំង tun2socks របស់ badvpn (Ambroz Bizjak); បណ្ណាល័យរបស់ WireGuard (`wireguard-android` tunnel library នៅក្រោម Apache-2.0 និងកូដ `WireGuardKit`/`WireGuardKitGo` នៅក្នុង `ios/PacketTunnel/` ដែលយកពី `wireguard-apple` commit `2fec12a6e1f6e3460b6ee483aa00ad29cddadab1` នៅក្រោម MIT License — ឯកសារអាជ្ញាបណ្ណដើមនៅថត `ios/PacketTunnel/Vendor/LICENSE-WireGuard.txt`) និងពុម្ពអក្សរពី Noto Sans Khmer ក្រោម SIL OFL មានឯកសារ `assets/fonts/OFL.txt`)។
+គម្រោងប្រើបណ្ណាល័យកូដបើកចំហដូចខាងក្រោម៖ **flutter_v2ray_plus** (MIT) ដែលបង្កប់ **Xray core** (Mozilla Public License 2.0) សម្រាប់ tunnel VLESS លើ Android និង **XRay.xcframework** សម្រាប់ iOS; **Tun2SocksKit** (MIT, ដោយ Ebrahim Tahernejad រួមទាំង HevSocks5Tunnel) សម្រាប់ Route TUN លើ iOS; បណ្ណាល័យរបស់ WireGuard (`wireguard-android` tunnel library នៅក្រោម Apache-2.0 និងកូដ `WireGuardKit`/`WireGuardKitGo` នៅក្នុង `ios/PacketTunnel/` ដែលយកពី `wireguard-apple` commit `2fec12a6e1f6e3460b6ee483aa00ad29cddadab1` នៅក្រោម MIT License — ឯកសារអាជ្ញាបណ្ណដើមនៅថត `ios/PacketTunnel/Vendor/LICENSE-WireGuard.txt`) និងពុម្ពអក្សរពី Noto Sans Khmer ក្រោម SIL OFL មានឯកសារ `assets/fonts/OFL.txt`)។
