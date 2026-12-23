@@ -34,6 +34,11 @@
 		C6CEB12F6AD0FD84D7B8B8BA /* x25519.c in Sources */ = {isa = PBXBuildFile; fileRef = 689ABE230E0C4D10B8AADE4B /* x25519.c */; };
 		A533398E748952D4CB280F9C /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D0312490F707D2D7DF4A02D0 /* NetworkExtension.framework */; };
 		89786F233630B2A372CB5DDF /* PacketTunnel.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E018C993756AAEFA40490006 /* PacketTunnel.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersFromCopy, ); }; };
+		A50CE14AAC07B80E4DB43173 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B0CEFE426927890B30E8A53 /* PacketTunnelProvider.swift */; };
+		476153421B317498C1B9A9B2 /* XRay.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = D4EBB3CBFA278CFDC95A1EDA /* XRay.xcframework */; };
+		3C685A6E97C8A9DD607700D3 /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6C467B6FA807D586C3147560 /* libresolv.tbd */; };
+		3469C8041711ED7A2DC45C58 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D0312490F707D2D7DF4A02D0 /* NetworkExtension.framework */; };
+		B0649AA64C9F2492A7817937 /* XrayTunnel.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 2C9BC6B4B26863BC05B833CE /* XrayTunnel.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersFromCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -50,6 +55,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 6C1C3375044AA3EBDDF7FD90;
 			remoteInfo = PacketTunnel;
+		};
+		F0FA563EA2C0D7310932714D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F7EDDB3D03A60926BE33EB5A;
+			remoteInfo = XrayTunnel;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -71,6 +83,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				89786F233630B2A372CB5DDF /* PacketTunnel.appex in Embed App Extensions */,
+				B0649AA64C9F2492A7817937 /* XrayTunnel.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -119,6 +132,12 @@
 		EF8ACDA295570FEF34FB7452 /* WireGuardKitC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WireGuardKitC.h; sourceTree = "<group>"; };
 		D0312490F707D2D7DF4A02D0 /* NetworkExtension.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = NetworkExtension.framework; path = System/Library/Frameworks/NetworkExtension.framework; sourceTree = SDKROOT; };
 		E018C993756AAEFA40490006 /* PacketTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B0CEFE426927890B30E8A53 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		8D8D1B9CA2ADB35E36D7C325 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A9190C2AFC7E06579598A923 /* XrayTunnel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XrayTunnel.entitlements; sourceTree = "<group>"; };
+		D4EBB3CBFA278CFDC95A1EDA /* XRay.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = XRay.xcframework; sourceTree = "<group>"; };
+		6C467B6FA807D586C3147560 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = "usr/lib/libresolv.tbd"; sourceTree = SDKROOT; };
+		2C9BC6B4B26863BC05B833CE /* XrayTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = XrayTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -135,6 +154,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				A533398E748952D4CB280F9C /* NetworkExtension.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00E14F33772B1AB11F900D4E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				476153421B317498C1B9A9B2 /* XRay.xcframework in Frameworks */,
+				3C685A6E97C8A9DD607700D3 /* libresolv.tbd in Frameworks */,
+				3469C8041711ED7A2DC45C58 /* NetworkExtension.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,6 +198,7 @@
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				4D1D12C7DEDE7B807AAEC2DA /* PacketTunnel */,
+				E72851F4206F457E9DDA26AC /* XrayTunnel */,
 			);
 			sourceTree = "<group>";
 		};
@@ -178,6 +208,7 @@
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				E018C993756AAEFA40490006 /* PacketTunnel.appex */,
+				2C9BC6B4B26863BC05B833CE /* XrayTunnel.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -243,6 +274,17 @@
 			path = PacketTunnel;
 			sourceTree = "<group>";
 		};
+		E72851F4206F457E9DDA26AC /* XrayTunnel */ = {
+			isa = PBXGroup;
+			children = (
+				7B0CEFE426927890B30E8A53 /* PacketTunnelProvider.swift */,
+				8D8D1B9CA2ADB35E36D7C325 /* Info.plist */,
+				A9190C2AFC7E06579598A923 /* XrayTunnel.entitlements */,
+				D4EBB3CBFA278CFDC95A1EDA /* XRay.xcframework */,
+			);
+			path = XrayTunnel;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -279,6 +321,7 @@
 			);
 			dependencies = (
 				DC411E0AEF67D3A5A2B56A55 /* PBXTargetDependency */,
+				C0D01B596C8718C4E9E413E9 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -304,6 +347,26 @@
 			name = PacketTunnel;
 			productName = PacketTunnel;
 			productReference = E018C993756AAEFA40490006 /* PacketTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		F7EDDB3D03A60926BE33EB5A /* XrayTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9439D983BE00AAFAE29705B6 /* Build configuration list for PBXNativeTarget "XrayTunnel" */;
+			buildPhases = (
+				D45CE9A438DEE787D30F1839 /* Sources */,
+				00E14F33772B1AB11F900D4E /* Frameworks */,
+				8B001ADA79BBCA8025D84844 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = XrayTunnel;
+			packageProductDependencies = (
+				8053B634887C42C622BBFC83 /* Tun2SocksKit */,
+			);
+			productName = XrayTunnel;
+			productReference = 2C9BC6B4B26863BC05B833CE /* XrayTunnel.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -337,6 +400,7 @@
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
 				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
+				29FE2E3C84650E60407EBA00 /* Tun2SocksKit */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -345,9 +409,29 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				6C1C3375044AA3EBDDF7FD90 /* PacketTunnel */,
+				F7EDDB3D03A60926BE33EB5A /* XrayTunnel */,
 			);
 		};
 /* End PBXProject section */
+/* Begin XCRemoteSwiftPackageReference section */
+		29FE2E3C84650E60407EBA00 /* Tun2SocksKit */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/EbrahimTahernejad/Tun2SocksKit";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.15.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		8053B634887C42C622BBFC83 /* Tun2SocksKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 29FE2E3C84650E60407EBA00 /* Tun2SocksKit */;
+			productName = Tun2SocksKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+
 
 /* Begin PBXResourcesBuildPhase section */
 		331C807F294A63A400263BE5 /* Resources */ = {
@@ -369,6 +453,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		1DD54AE1325CA877F7B08130 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8B001ADA79BBCA8025D84844 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -470,6 +561,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D45CE9A438DEE787D30F1839 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A50CE14AAC07B80E4DB43173 /* PacketTunnelProvider.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -482,6 +581,11 @@
 			isa = PBXTargetDependency;
 			target = 6C1C3375044AA3EBDDF7FD90 /* PacketTunnel */;
 			targetProxy = 272A384C8A52B0A5C45D0069 /* PBXContainerItemProxy */;
+		};
+		C0D01B596C8718C4E9E413E9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F7EDDB3D03A60926BE33EB5A /* XrayTunnel */;
+			targetProxy = F0FA563EA2C0D7310932714D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -917,6 +1021,96 @@
 			};
 			name = Profile;
 		};
+		F93D1195CD7F85C601DF68AD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = XrayTunnel/XrayTunnel.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = XrayTunnel/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = XrayTunnel;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osjavpn.app.XrayTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BB1AE158D0ADC7B2E7FB8B7A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = XrayTunnel/XrayTunnel.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = XrayTunnel/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = XrayTunnel;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osjavpn.app.XrayTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5590D88F36A3D5F5559EBB88 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = XrayTunnel/XrayTunnel.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = XrayTunnel/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = XrayTunnel;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osjavpn.app.XrayTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -956,6 +1150,16 @@
 				4E8E0239CBC9F951731972C4 /* Debug */,
 				D86CEAF40277D70801D7487C /* Release */,
 				188700FF4559E40120737552 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9439D983BE00AAFAE29705B6 /* Build configuration list for PBXNativeTarget "XrayTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F93D1195CD7F85C601DF68AD /* Debug */,
+				BB1AE158D0ADC7B2E7FB8B7A /* Release */,
+				5590D88F36A3D5F5559EBB88 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
