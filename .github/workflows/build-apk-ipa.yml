@@ -412,10 +412,15 @@ jobs:
           [ -n "$SERVERS_URL" ] && DART_DEFINES+=("OSJA_SERVERS_URL=$SERVERS_URL")
           [ -n "$BUNDLE_ID" ] && DART_DEFINES+=("OSJA_IOS_BUNDLE_ID=$BUNDLE_ID")
 
+          B64_DEFINES=()
+          for def in "${DART_DEFINES[@]}"; do
+            B64_DEFINES+=("$(printf '%s' "$def" | base64 | tr -d '\n')")
+          done
+
           ENCODED_DEFINES=""
-          if [ "${#DART_DEFINES[@]}" -gt 0 ]; then
-            JOINED="$(IFS=,; echo "${DART_DEFINES[*]}")"
-            ENCODED_DEFINES="DART_DEFINES=$(printf '%s' "$JOINED" | base64 | tr -d '\n')"
+          if [ "${#B64_DEFINES[@]}" -gt 0 ]; then
+            JOINED="$(IFS=,; echo "${B64_DEFINES[*]}")"
+            ENCODED_DEFINES="DART_DEFINES=$JOINED"
           fi
 
           mkdir -p build/ios/archive
