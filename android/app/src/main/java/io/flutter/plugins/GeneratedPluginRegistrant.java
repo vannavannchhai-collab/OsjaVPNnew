@@ -31,9 +31,9 @@ public final class GeneratedPluginRegistrant {
       Log.e(TAG, "Error registering plugin flutter_secure_storage, com.it_nomads.fluttersecurestorage.FlutterSecureStoragePlugin", e);
     }
     try {
-      flutterEngine.getPlugins().add(new com.github.blueboytm.flutter_v2ray.FlutterV2rayPlugin());
+      flutterEngine.getPlugins().add(new com.wisecodex.flutter_v2ray.FlutterV2rayPlugin());
     } catch (Exception e) {
-      Log.e(TAG, "Error registering plugin flutter_v2ray, com.github.blueboytm.flutter_v2ray.FlutterV2rayPlugin", e);
+      Log.e(TAG, "Error registering plugin flutter_v2ray_plus, com.wisecodex.flutter_v2ray.FlutterV2rayPlugin", e);
     }
     try {
       flutterEngine.getPlugins().add(new com.github.dart_lang.jni.JniPlugin());
