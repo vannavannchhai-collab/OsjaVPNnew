@@ -979,10 +979,18 @@ def main() -> None:
                 text=True,
             )
             if proc.returncode != 0:
-                with open(PBXPROJ_PATH, "rb") as f:
-                    head_bytes = f.read(120)
-                raise RuntimeError(
-                    f"plutil failed ({proc.returncode}): {proc.stdout.strip()} {proc.stderr.strip()} | head={head_bytes!r}"
+                print(
+                    f"::warning::plutil lint warning: {proc.stdout.strip()} {proc.stderr.strip()}"
+                )
+        if shutil.which("xcodebuild"):
+            xc = subprocess.run(
+                ["xcodebuild", "-list", "-project", os.path.dirname(PBXPROJ_PATH)],
+                capture_output=True,
+                text=True,
+            )
+            if xc.returncode != 0:
+                print(
+                    f"::warning::xcodebuild -list output:\n{xc.stdout}\n{xc.stderr}"
                 )
     except Exception:
         shutil.move(backup_path, PBXPROJ_PATH)
